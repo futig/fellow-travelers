@@ -9,8 +9,24 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.models import Event, User
 from tests.api.conftest import USER_TELEGRAM_ID, auth_headers
-from tests.api.test_applications import BASE_ARRIVAL, act, apply, join, marks
-from tests.factories import make_application, make_event, make_membership, make_transfer, make_trip
+from tests.api.test_applications import (
+    APP_PATH,
+    BASE_ARRIVAL,
+    act,
+    apply,
+    body,
+    join,
+    marks,
+    trip_at,
+)
+from tests.factories import (
+    make_application,
+    make_event,
+    make_membership,
+    make_transfer,
+    make_trip,
+    make_user,
+)
 from tests.helpers.contract import assert_contract
 
 MISSING_ID = "6f1b7a52-3c9e-4f5a-9d44-1a2b3c4d5e6f"
@@ -149,6 +165,37 @@ async def test_two_members_see_same_transfer(
     assert transfer["members"][0]["contact"]["username"] == "ivan"
 
 
+async def test_member_without_username_shows_null_username_to_fellow_traveler(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    # телефон выдаёт бот, поэтому сеем его напрямую; username приходит только из initData
+    no_username = await make_user(db_session, telegram_id=105, phone="+79990000105")
+    headers = auth_headers(105, username=None)  # initData без username
+
+    joined = await api_client.post(f"/invites/{event.invite_code}/join", headers=headers)
+    assert joined.status_code == 201
+    assert_contract(joined, "POST", "/invites/{code}/join")
+
+    await apply(api_client, db_session, event, USER_TELEGRAM_ID)
+    trip_id = await trip_at(db_session, event, minutes=5)
+    put = await api_client.put(
+        f"/events/{event.id}/my-application", json=body(trip_id), headers=headers
+    )
+    assert put.status_code == 201
+    assert_contract(put, "PUT", APP_PATH)
+    assert put.json()["status"] == "assigned"
+
+    transfer = (await get_trip(api_client, event.id)).json()["transfer"]
+    assert transfer is not None
+    assert transfer["passengers_total"] == 2
+    me = next(member for member in transfer["members"] if member["is_me"])
+    other = next(member for member in transfer["members"] if not member["is_me"])
+    assert me["contact"]["username"] == "ivan"  # для контраста: у попутчика username есть
+    assert other["contact"]["user_id"] == str(no_username.id)
+    assert other["contact"]["username"] is None
+    assert other["contact"]["phone"] == "+79990000105"
+
+
 async def test_other_transfer_contacts_hidden(
     api_client: AsyncClient, db_session: AsyncSession, event: Event, p2: User
 ) -> None:
@@ -184,6 +231,24 @@ async def test_go_solo_clears_transfer(
 
     assert data["application"]["status"] == "solo"
     assert data["transfer"] is None
+    assert data["taxi"]["to"]["address"] == "Отель"
+
+
+async def test_cancelled_application_visible_in_my_trip(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event, p2: User
+) -> None:
+    await apply(api_client, db_session, event, USER_TELEGRAM_ID)
+    await apply(api_client, db_session, event, 101, minutes=5)
+    await act(api_client, db_session, event, "cancel")
+
+    data = (await get_trip(api_client, event.id)).json()
+
+    assert data["application"]["status"] == "cancelled"
+    assert data["application"]["transfer_id"] is None
+    assert data["transfer"] is None
+    assert data["event"]["id"] == str(event.id)
+    assert data["event"]["is_participant"] is True
+    assert data["taxi"]["from"]["address"] == "Терминал D"
     assert data["taxi"]["to"]["address"] == "Отель"
 
 

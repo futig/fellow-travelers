@@ -516,6 +516,43 @@ async def test_patch_missing_event_is_404(api_client: AsyncClient, user: User) -
     assert_contract(response, "PATCH", "/events/{event_id}")
 
 
+async def test_patch_of_one_event_leaves_other_untouched(
+    api_client: AsyncClient, user: User
+) -> None:
+    first = await api_client.post("/events", json=event_payload(), headers=auth_headers())
+    second = await api_client.post("/events", json=event_payload(), headers=auth_headers())
+    assert_contract(first, "POST", "/events")
+    assert_contract(second, "POST", "/events")
+
+    patched = await api_client.patch(
+        f"/events/{first.json()['id']}",
+        json={
+            "title": "Другая группа",
+            "destination": {"address": "Другой отель", "lat": 1.5, "lon": 2.5},
+        },
+        headers=auth_headers(),
+    )
+    assert patched.status_code == 200
+    assert_contract(patched, "PATCH", "/events/{event_id}")
+    assert patched.json()["title"] == "Другая группа"
+    assert patched.json()["destination"]["address"] == "Другой отель"
+
+    response = await api_client.get(f"/events/{second.json()['id']}", headers=auth_headers())
+
+    assert response.status_code == 200
+    assert_contract(response, "GET", "/events/{event_id}")
+    body = response.json()
+    assert body["title"] == "Конференция"
+    assert body["starts_on"] == "2026-11-12"
+    assert body["ends_on"] == "2026-11-14"
+    assert body["meeting_point"] == {"address": "Терминал D", "lat": 55.97, "lon": 37.41}
+    assert body["destination"] == {"address": "Отель", "lat": None, "lon": None}
+    assert body["pickup_point"] == body["meeting_point"]
+    assert body["meeting_instruction"] == "У стойки информации"
+    assert body["chat_url"] is None
+    assert body["join_open"] is True
+
+
 # ---------------------------------------------------------------- GET /events/{id}/invite
 
 
