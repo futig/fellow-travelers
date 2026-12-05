@@ -757,21 +757,23 @@ async def test_third_picks_one_of_two_incompatible(
 # ---------------------------------------------------------------- assigned
 
 
-async def test_put_when_assigned_is_locked(
+async def test_put_when_assigned_applies_compatible_change(
     api_client: AsyncClient, db_session: AsyncSession, event: Event, p2: User
 ) -> None:
     await apply(api_client, db_session, event, 42)
-    await apply(api_client, db_session, event, 101)
+    pair = await apply(api_client, db_session, event, 101)
+    transfer_id = pair.json()["transfer_id"]
     trip_id = await trip_at(db_session, event, 1)
 
     response = await put_app(api_client, db_session, event, body(trip_id, baggage_count=2))
 
-    assert response.status_code == 409
-    assert error_code(response) == "APPLICATION_LOCKED"
-    assert response.json()["error"]["message"] == (
-        "Попутчики уже назначены. Чтобы изменить заявку, сначала выйдите из трансфера"
-    )
-    assert (await get_app(api_client, event)).json()["baggage_count"] == 0
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "assigned"
+    assert data["transfer_id"] == transfer_id
+    assert data["baggage_count"] == 2
+    assert data["trip"]["id"] == str(trip_id)
+    assert (await get_app(api_client, event, 101)).json()["transfer_id"] == transfer_id
 
 
 # ---------------------------------------------------------------- go-solo / cancel
@@ -1115,9 +1117,14 @@ async def test_marks_departed_false_without_departure_is_noop(
     assert response.json()["departed_at"] is None
 
 
+# `departed: false` после отъезда теперь исправляет отметку (см. test_application_edits.py)
 @pytest.mark.parametrize(
     "payload",
-    [{"departed": False}, {"at_meeting_point": True}, {"at_meeting_point": False}],
+    [
+        {"at_meeting_point": True},
+        {"at_meeting_point": False},
+        {"departed": False, "at_meeting_point": True},
+    ],
 )
 async def test_marks_after_departure_conflict(
     api_client: AsyncClient, db_session: AsyncSession, event: Event, payload: dict[str, Any]
@@ -1423,18 +1430,26 @@ async def test_put_without_seek_keeps_solo(
     assert response.json()["status"] == "solo"
 
 
-@pytest.mark.parametrize("seek", [False, True])
-async def test_put_seek_when_assigned_is_locked(
-    api_client: AsyncClient, db_session: AsyncSession, event: Event, p2: User, seek: bool
+@pytest.mark.parametrize(("seek", "expected_status"), [(False, "solo"), (True, "assigned")])
+async def test_put_seek_when_assigned_leaves_or_stays(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    event: Event,
+    p2: User,
+    seek: bool,
+    expected_status: str,
 ) -> None:
     await apply(api_client, db_session, event, 42)
-    await apply(api_client, db_session, event, 101)
+    pair = await apply(api_client, db_session, event, 101)
+    transfer_id = pair.json()["transfer_id"]
     trip_id = await trip_at(db_session, event, 1)
 
     response = await put_app(api_client, db_session, event, body(trip_id, seek_companions=seek))
 
-    assert response.status_code == 409
-    assert error_code(response) == "APPLICATION_LOCKED"
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == expected_status
+    assert data["transfer_id"] == (None if seek is False else transfer_id)
 
 
 async def test_put_seek_null_is_rejected(

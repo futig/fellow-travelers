@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -6,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.errors import AppError, ErrorCode
+from app.matching import MatchCandidate, is_compatible
 from app.models import (
     ActorKind,
     Application,
@@ -13,6 +15,9 @@ from app.models import (
     AuditAction,
     AuditReason,
     Event,
+    NotifyKind,
+    Transfer,
+    TransferStatus,
     Trip,
     User,
 )
@@ -28,6 +33,7 @@ from app.services.matching import (
     mark_transfer_departed,
     match_application,
 )
+from app.services.notifications import enqueue_notification
 
 _FOREIGN_KEY_VIOLATION = "23503"
 
@@ -133,6 +139,150 @@ async def _check_trip(session: AsyncSession, event: Event, trip_id: uuid.UUID) -
         raise _trip_error()
 
 
+def _stored_candidate(application: Application, trip: Trip) -> MatchCandidate:
+    """Кандидат заявки из её сохранённых полей и рейса — как приватный `_candidate` подбора."""
+    return MatchCandidate(
+        id=application.id,
+        arrival_location_id=trip.arrival_location_id,
+        arrival_at=trip.effective_arrival,
+        passengers=2 if application.with_companion else 1,
+        baggage=application.baggage_count,
+        max_wait=timedelta(minutes=application.max_wait_minutes),
+    )
+
+
+def _input_candidate(
+    application: Application, data: ApplicationInput, trip: Trip
+) -> MatchCandidate:
+    """Кандидат из новых данных формы и нового рейса — ещё не записанных в заявку."""
+    return MatchCandidate(
+        id=application.id,
+        arrival_location_id=trip.arrival_location_id,
+        arrival_at=trip.effective_arrival,
+        passengers=2 if data.with_companion else 1,
+        baggage=data.baggage_count,
+        max_wait=timedelta(minutes=data.max_wait_minutes),
+    )
+
+
+def _apply_input(application: Application, data: ApplicationInput) -> None:
+    """Применяет поля формы к заявке; статусом и трансфером ведёт вызывающий."""
+    application.trip_id = data.trip_id
+    application.with_companion = data.with_companion
+    application.baggage_count = data.baggage_count
+    application.max_wait_minutes = data.max_wait_minutes
+
+
+async def _flush_application(session: AsyncSession) -> None:
+    """Флашит заявку: рейс, удалённый между проверкой и записью, даёт 422, а не IntegrityError."""
+    try:
+        async with session.begin_nested():
+            await session.flush()
+    except IntegrityError as exc:
+        if getattr(exc.orig, "sqlstate", None) == _FOREIGN_KEY_VIOLATION:
+            raise _trip_error() from exc
+        raise
+
+
+async def _own_trip(session: AsyncSession, trip_id: uuid.UUID) -> Trip:
+    """Рейс свежим из БД: пока сценарий работал, рейс могли изменить или удалить."""
+    return (
+        await session.execute(
+            select(Trip).where(Trip.id == trip_id).execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+
+
+async def _waiting_companions(
+    session: AsyncSession, application: Application
+) -> list[MatchCandidate]:
+    """Кандидаты неуехавших соучастников трансфера заявки, кроме неё самой; свежие из БД.
+
+    Уехавшие не участвуют: машину они уже не делят, как и при пересчёте после правки рейса.
+    """
+    if application.transfer_id is None:
+        return []
+    rows = (
+        await session.execute(
+            select(Application, Trip)
+            .join(Trip, Trip.id == Application.trip_id)
+            .where(
+                Application.transfer_id == application.transfer_id,
+                Application.id != application.id,
+                Application.departed_at.is_(None),
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    return [_stored_candidate(app, trip) for app, trip in rows]
+
+
+async def _edit_assigned(
+    session: AsyncSession,
+    event: Event,
+    application: Application,
+    user: User,
+    data: ApplicationInput,
+) -> None:
+    """Правка назначенной заявки: совместимая остаётся в трансфере, несовместимая выходит.
+
+    Попутчики — неуехавшие члены текущего трансфера, кроме самой заявки; совместимость с новыми
+    данными решает `matching.is_compatible`. Совместимая правка меняет только данные: место в
+    трансфере сохраняется, попутчикам после commit уйдёт уведомление о новом рейсе/времени.
+    Несовместимая заявка и явное «еду самостоятельно» (`seek_companions=false`) выходят из
+    трансфера (уведомление ставит `leave_transfer` сам), после чего заполнение ищет компанию
+    и оставшимся соучастникам, и вышедшей заявке. Историю `application_updated` пишет этот путь:
+    у правки назначенной нет общего хвоста подбора. Только flush, commit за сценарием.
+    """
+    before = {name: getattr(application, name) for name in _TRACKED_FIELDS}
+    actor = _participant(user)
+    if data.seek_companions is False:
+        _apply_input(application, data)
+        await _flush_application(session)
+        await leave_transfer(
+            session,
+            application,
+            new_status=ApplicationStatus.SOLO,
+            actor=actor,
+            reason=AuditReason.GO_SOLO,
+        )
+        await fill_event(session, event.id, trigger=MatchTrigger.LEAVE)
+    else:
+        new_candidate = _input_candidate(application, data, await _own_trip(session, data.trip_id))
+        companions = await _waiting_companions(session, application)
+        if not companions or is_compatible([*companions, new_candidate]):
+            _apply_input(application, data)
+            await _flush_application(session)
+        else:
+            await leave_transfer(
+                session,
+                application,
+                new_status=ApplicationStatus.SEARCHING,
+                actor=actor,
+                reason=AuditReason.INCOMPATIBLE_AFTER_CHANGE,
+            )
+            _apply_input(application, data)
+            await _flush_application(session)
+            await fill_event(session, event.id, trigger=MatchTrigger.LEAVE)
+    changed_fields = [
+        name for name in _TRACKED_FIELDS if getattr(application, name) != before[name]
+    ]
+    if not changed_fields:
+        return  # повторный PUT без изменений ничего не пишет
+    record(
+        session,
+        event_id=event.id,
+        action=AuditAction.APPLICATION_UPDATED,
+        actor=actor,
+        application=application,
+        details={"changed_fields": changed_fields, "status": application.status.value},
+    )
+    if application.status == ApplicationStatus.ASSIGNED:
+        # состав прежний, но рейс и время попутчика изменились: уведомление после commit,
+        # дедупликация индексом склеит серию правок в одну рассылку
+        await enqueue_notification(session, event_id=event.id, kind=NotifyKind.TRANSFERS_CHANGED)
+
+
 async def upsert_my_application(
     session: AsyncSession, event: Event, user: User, data: ApplicationInput
 ) -> tuple[Application, bool]:
@@ -167,16 +317,12 @@ async def upsert_my_application(
         if application.departed_at is not None:
             raise _already_departed()
         if application.status == ApplicationStatus.ASSIGNED:
-            raise AppError(
-                ErrorCode.APPLICATION_LOCKED,
-                "Попутчики уже назначены. Чтобы изменить заявку, сначала выйдите из трансфера",
-                409,
-            )
+            # совместимость с попутчиками, выход или «еду самостоятельно» решаются здесь же:
+            # общему хвосту (запись истории и match_application) правке назначенной нечего дать
+            await _edit_assigned(session, event, application, user, data)
+            return await _finish(session, event, user), created
         before = {name: getattr(application, name) for name in _TRACKED_FIELDS}
-        application.trip_id = data.trip_id
-        application.with_companion = data.with_companion
-        application.baggage_count = data.baggage_count
-        application.max_wait_minutes = data.max_wait_minutes
+        _apply_input(application, data)
         if data.seek_companions is True:
             application.status = ApplicationStatus.SEARCHING
         elif data.seek_companions is False:
@@ -186,14 +332,7 @@ async def upsert_my_application(
         changed_fields = [
             name for name in _TRACKED_FIELDS if getattr(application, name) != before[name]
         ]
-    try:
-        async with session.begin_nested():
-            await session.flush()
-    except IntegrityError as exc:
-        # рейс удалили между проверкой и записью
-        if getattr(exc.orig, "sqlstate", None) == _FOREIGN_KEY_VIOLATION:
-            raise _trip_error() from exc
-        raise
+    await _flush_application(session)
     # статус в записи — до подбора: посадку в трансфер опишет transfer_created
     if created:
         record(
@@ -285,6 +424,72 @@ async def cancel_my_application(session: AsyncSession, event: Event, user: User)
     return await _finish(session, event, user)
 
 
+async def _undo_departure(
+    session: AsyncSession, event: Event, application: Application, user: User
+) -> Application:
+    """Снимает ошибочную отметку «Уехал»: назад в трансфер — пока он держит совместимый состав.
+
+    Активный трансфер с совместимыми неуехавшими соучастниками оставляет заявку на месте:
+    состав при «отъезде» одного не менялся, поэтому уведомления нет. За время отъезда трансфер
+    мог уехать целиком или исчезнуть — тогда заявка выходит из него (история `transfer_left`;
+    уведомление в этом пути не ставится: состав остальных уехавших не изменился), и заполнение
+    снова ищет ей компанию. «Еду самостоятельно» остаётся самостоятельным: solo выбран сам.
+    Только flush, commit за `_finish`.
+    """
+    application.departed_at = None
+    record(
+        session,
+        event_id=event.id,
+        action=AuditAction.MARKS_CHANGED,
+        actor=_participant(user),
+        application=application,
+        details={"at_meeting_point": application.at_meeting_point, "departed": False},
+    )
+    transfer_id = application.transfer_id
+    if transfer_id is None:
+        # solo и searching просто возвращаются «на место» в своём статусе
+        return await _finish(session, event, user)
+    transfer = (
+        await session.execute(
+            select(Transfer)
+            .where(Transfer.id == transfer_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if transfer is None or transfer.status == TransferStatus.DEPARTED:
+        # уехавший трансфер не восстанавливается: заявка снова ищет
+        application.status = ApplicationStatus.SEARCHING
+        application.transfer_id = None
+        await session.flush()
+        record(
+            session,
+            event_id=event.id,
+            action=AuditAction.TRANSFER_LEFT,
+            actor=_participant(user),
+            reason=AuditReason.INCOMPATIBLE_AFTER_CHANGE,
+            application=application,
+            transfer_id=transfer_id,
+            details={
+                "from_status": ApplicationStatus.ASSIGNED.value,
+                "to_status": ApplicationStatus.SEARCHING.value,
+            },
+        )
+        await fill_event(session, event.id, trigger=MatchTrigger.LEAVE)
+        return await _finish(session, event, user)
+    companions = await _waiting_companions(session, application)
+    own_candidate = _stored_candidate(application, await _own_trip(session, application.trip_id))
+    if companions and not is_compatible([*companions, own_candidate]):
+        await leave_transfer(
+            session,
+            application,
+            new_status=ApplicationStatus.SEARCHING,
+            actor=_participant(user),
+            reason=AuditReason.INCOMPATIBLE_AFTER_CHANGE,
+        )
+        await fill_event(session, event.id, trigger=MatchTrigger.LEAVE)
+    return await _finish(session, event, user)
+
+
 async def set_my_marks(
     session: AsyncSession, event: Event, user: User, data: MarksInput
 ) -> Application:
@@ -292,9 +497,12 @@ async def set_my_marks(
     if application.status == ApplicationStatus.CANCELLED:
         raise AppError(ErrorCode.APPLICATION_LOCKED, "Участие отменено", 409)
     if application.departed_at is not None:
-        # повтор «Уехал» идемпотентен, любое изменение — нет; момент отъезда не меняется
+        # повтор «Уехал» идемпотентен; `departed=false` без других полей — исправление
+        # ошибочной отметки; любое другое изменение после отъезда — нет
         if data.departed is True and "at_meeting_point" not in data.model_fields_set:
             return await _finish(session, event, user)
+        if data.departed is False and "at_meeting_point" not in data.model_fields_set:
+            return await _undo_departure(session, event, application, user)
         raise _already_departed()
     meeting_changed = (
         data.at_meeting_point is not None and data.at_meeting_point != application.at_meeting_point
