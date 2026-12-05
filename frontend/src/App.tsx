@@ -16,7 +16,7 @@ import { Join } from './screens/Join/Join';
 import { MyTrip } from './screens/MyTrip/MyTrip';
 import { Profile } from './screens/Profile/Profile';
 import { TransferDetails } from './screens/TransferDetails/TransferDetails';
-import { TripForm } from './screens/TripForm/TripForm';
+import { TripForm } from './screens/TripForm/TripForm.tsx';
 import { Trips } from './screens/Trips/Trips';
 
 const queryClient = createQueryClient();

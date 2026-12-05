@@ -5,7 +5,7 @@ import { ApiError } from '../../api/errors';
 import { EVENT_ID, makeEvent } from '../../test/events';
 import { GDZ, makeTrip, SVO } from '../../test/fixtures';
 import { renderRoute } from '../../test/render';
-import { TripForm } from './TripForm';
+import { TripForm } from './TripForm.tsx';
 
 const api = vi.hoisted(() => ({
   fetchEvent: vi.fn(),

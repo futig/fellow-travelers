@@ -11,7 +11,7 @@ import { SectionHeader } from '../../ui/SectionHeader/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
 import { OpenInTelegramScreen } from '../ErrorScreen/ErrorScreen';
-import { EventForm } from '../EventForm/EventForm';
+import { EventForm } from '../EventForm/EventForm.tsx';
 import { eventToForm, formToUpdate } from '../EventForm/eventForm';
 import styles from './EventSettings.module.css';
 
