@@ -7,6 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BOT_USERNAME = re.compile(r"[A-Za-z0-9_]{5,32}")
 
+_AEROAPI_BASE_URL = "https://aeroapi.flightaware.com/aeroapi"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -22,6 +24,11 @@ class Settings(BaseSettings):
     # порт, на котором воркер отдаёт метрики Prometheus (только внутри сети compose)
     worker_metrics_port: int = Field(default=9100, ge=1, le=65535)
     web_app_url: str | None = None
+    # без токена поиск рейсов недоступен: поиск отвечает 503, воркер не опрашивает рейсы
+    flight_provider_token: SecretStr = SecretStr("")
+    flight_provider_base_url: str = _AEROAPI_BASE_URL
+    # ключ для ссылки перехода в Яндекс Go (`appmetrica_tracking_id`), без него ссылка не строится
+    yandex_go_tracking_id: str | None = None
 
     @field_validator("bot_username")
     @classmethod
@@ -47,10 +54,38 @@ class Settings(BaseSettings):
             raise ValueError("WEB_APP_URL: ожидается адрес с https://")
         return url.rstrip("/")
 
+    @field_validator("flight_provider_token", mode="before")
+    @classmethod
+    def _keep_empty_flight_token(cls, value: object) -> object:
+        """Пустая строка окружения — легитимное «токен не задан»: отдаём pydantic как есть."""
+        return value
+
+    @field_validator("flight_provider_base_url")
+    @classmethod
+    def _check_flight_provider_base_url(cls, value: str) -> str:
+        """Пустое значение — публичный адрес по умолчанию; иначе адрес обязан начинаться с http."""
+        url = value.strip()
+        if not url:
+            return _AEROAPI_BASE_URL
+        if not url.startswith("http"):
+            raise ValueError("FLIGHT_PROVIDER_BASE_URL: ожидается адрес, начинающийся с http")
+        return url
+
     @field_validator("telegram_relay_url", mode="before")
     @classmethod
     def empty_relay_url(cls, value: object) -> object:
         return None if value == "" else value
+
+    @field_validator("yandex_go_tracking_id", mode="before")
+    @classmethod
+    def _strip_yandex_go_tracking_id(cls, value: object) -> object:
+        """Ключ нужен для ссылки перехода в Яндекс Go (`appmetrica_tracking_id`):
+        пустое окружение — «не задано» → None, иначе снимаем пробелы."""
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+        return value
 
     @model_validator(mode="after")
     def validate_relay(self) -> Self:

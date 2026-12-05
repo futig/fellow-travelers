@@ -8,6 +8,8 @@ x-backend-env: &backend-env
   DEBUG: ${DEBUG:-false}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9100}
+  FLIGHT_PROVIDER_TOKEN: ${FLIGHT_PROVIDER_TOKEN:-}
+  YANDEX_GO_TRACKING_ID: ${YANDEX_GO_TRACKING_ID:-}
 
 x-backend: &backend
   build:

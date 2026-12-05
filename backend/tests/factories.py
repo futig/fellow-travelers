@@ -21,6 +21,8 @@ from app.models import (
     Location,
     LocationKind,
     Membership,
+    Notification,
+    NotifyKind,
     Transfer,
     TransportMode,
     Trip,
@@ -138,3 +140,14 @@ async def make_job(session: AsyncSession, **kw: Any) -> BackgroundJob:
     session.add(job)
     await session.flush()
     return job
+
+
+async def make_notification(session: AsyncSession, **kw: Any) -> Notification:
+    """Уведомление; без явного event_id создаёт группу."""
+    if "event_id" not in kw:
+        kw["event_id"] = (await make_event(session)).id
+    kw.setdefault("kind", NotifyKind.TRANSFERS_CHANGED)
+    notification = Notification(**kw)
+    session.add(notification)
+    await session.flush()
+    return notification
