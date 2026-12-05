@@ -8,8 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.errors import AppError, ErrorCode
-from app.models import Application, ApplicationStatus, Event, Membership, User
+from app.models import (
+    Application,
+    ApplicationStatus,
+    Event,
+    Membership,
+    NotifyKind,
+    User,
+)
 from app.schemas.event import DATES_ORDER_MESSAGE, EventCreate, EventUpdate
+from app.services.notifications import enqueue_notification
 
 INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 INVITE_CODE_LENGTH = 6
@@ -92,15 +100,32 @@ def _dates_error() -> AppError:
     )
 
 
+_POINT_FIELDS = ("meeting_point", "pickup_point", "destination")
+
+
 async def update_event(session: AsyncSession, event: Event, data: EventUpdate) -> Event:
+    """Правит группу; при реальной смене точек или инструкции ставит уведомление участникам.
+
+    Составы трансферов от точек не зависят, поэтому пересчёт не нужен и блокировка не берётся —
+    только уведомление, и то если значение действительно изменилось: повторный PATCH с теми же
+    точками рассылки не даёт (дедупликация очереди страхует, но лишней вставки быть не должно).
+    У `pickup_point` отсутствие — «посадка в месте сбора», поэтому None -> dict тоже изменение.
+    """
     changes = {name: getattr(data, name) for name in data.model_fields_set}
     starts_on: date = changes.get("starts_on", event.starts_on)
     ends_on: date = changes.get("ends_on", event.ends_on)
     if ends_on < starts_on:
         raise _dates_error()
+    points_changed = False
     for name, value in changes.items():
-        if name in ("meeting_point", "pickup_point", "destination") and value is not None:
-            value = value.model_dump()
+        if name in _POINT_FIELDS:
+            value = value.model_dump() if value is not None else None
+            if getattr(event, name) != value:
+                points_changed = True
+        elif name == "meeting_instruction" and value != event.meeting_instruction:
+            points_changed = True
         setattr(event, name, value)
+    if points_changed:
+        await enqueue_notification(session, event_id=event.id, kind=NotifyKind.EVENT_POINTS_CHANGED)
     await session.commit()
     return event
