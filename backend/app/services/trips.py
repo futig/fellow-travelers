@@ -14,6 +14,7 @@ from app.models import (
     Event,
     Location,
     LocationKind,
+    NotifyKind,
     TransportMode,
     Trip,
     TripSource,
@@ -24,6 +25,7 @@ from app.services.access import get_event_for_member
 from app.services.audit import Actor, iso, record
 from app.services.jobs import enqueue_reconcile
 from app.services.matching import lock_event
+from app.services.notifications import enqueue_notification
 from app.timezones import from_local_or_aware
 
 _UNIQUE_VIOLATION = "23505"
@@ -181,8 +183,9 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     Первым берётся `lock_event` группы, затем рейс перечитывается: роутер читал его до блокировки,
     и параллельная правка могла успеть раньше. Снимок «до» для истории берётся после перечитывания.
     Если изменилось расчётное прибытие или аэропорт прилёта, в той же транзакции ставится задание
-    пересчёта трансферов: воркер исключит заявки, которым новое время не подходит. Ошибка
-    валидации оставляет БД как была: ни правки, ни записи истории, ни задания.
+    пересчёта трансферов: воркер исключит заявки, которым новое время не подходит, — и уведомление
+    `trip_changed`: воркер сообщит участникам новое расчётное время. Ошибка валидации оставляет
+    БД как была: ни правки, ни записи истории, ни задания, ни уведомления.
     """
     await lock_event(session, trip.event_id)
     trip = await _load_trip(session, trip.id)
@@ -231,6 +234,13 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     changed_fields = [name for name in _AUDITED_FIELDS if getattr(trip, name) != before[name]]
     if trip.effective_arrival != arrival_before or "arrival_location_id" in changed_fields:
         await enqueue_reconcile(session, event_id=trip.event_id, trip_id=trip.id)
+        # участникам о новом времени сообщит воркер: уведомление `trip_changed` этого рейса
+        await enqueue_notification(
+            session,
+            event_id=trip.event_id,
+            kind=NotifyKind.TRIP_CHANGED,
+            trip_id=trip.id,
+        )
     if changed_fields:
         record(
             session,

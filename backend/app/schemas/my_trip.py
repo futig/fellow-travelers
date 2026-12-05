@@ -8,6 +8,7 @@ from app.schemas.application import Application
 from app.schemas.common import Point
 from app.schemas.event import Event
 from app.schemas.transfer import Transfer
+from app.services.taxi import yandex_go_url
 
 
 class Taxi(BaseModel):
@@ -40,5 +41,12 @@ class MyTrip(BaseModel):
             application=None if application is None else Application.build(application),
             transfer=None if transfer is None else Transfer.build(transfer, viewer_id=user.id),
             # pickup_point в Event.build уже подменён местом сбора, если не задан
-            taxi=Taxi(from_=event_out.pickup_point, to=event_out.destination, yandex_go_url=None),
+            taxi=Taxi(
+                from_=event_out.pickup_point,
+                to=event_out.destination,
+                yandex_go_url=yandex_go_url(
+                    event_out.pickup_point.model_dump(),
+                    event_out.destination.model_dump(),
+                ),
+            ),
         )

@@ -20,6 +20,7 @@ from app.models import (
     ApplicationStatus,
     AuditAction,
     AuditReason,
+    NotifyKind,
     Transfer,
     TransferOrigin,
     TransferStatus,
@@ -29,6 +30,7 @@ from app.observability import metrics
 from app.observability.deferred import defer_increment, defer_observe
 from app.observability.metrics import MatchTrigger, PlacementKind
 from app.services.audit import SYSTEM, Actor, record
+from app.services.notifications import enqueue_notification
 
 _UINT64_RANGE = 1 << 64
 _INT64_MAX = (1 << 63) - 1
@@ -190,6 +192,8 @@ async def _place(
     Общий путь `match_application` и `fill_event`: запись в БД (только flush), история и
     состояние `pool`. Посадка в открытый трансфер пишет `transfer_joined`, новая группа —
     `transfer_created`; оба от системы с причиной `reason`. Метрики считает вызывающий.
+    Состав изменился, поэтому попутчикам ставится уведомление `transfers_changed`: серия
+    размещений одной транзакции дедуплицируется в одну рассылку.
     """
     decision = find_placement(
         candidate, pool.open.values(), (member for _, member in pool.free.values())
@@ -210,6 +214,10 @@ async def _place(
             reason=reason,
             application=application,
             transfer_id=transfer.id,
+        )
+        # состав изменился: попутчикам уйдёт уведомление после commit (дедупликация индексом)
+        await enqueue_notification(
+            session, event_id=application.event_id, kind=NotifyKind.TRANSFERS_CHANGED
         )
         pool.free.pop(application.id, None)
         members = (*pool.open[transfer.id].members, candidate)
@@ -232,6 +240,10 @@ async def _place(
         reason=reason,
         transfer_id=transfer.id,
         details={"application_ids": [str(member.id) for member in decision.members]},
+    )
+    # новая группа — тоже изменение состава: уйдёт одно уведомление на всю транзакцию
+    await enqueue_notification(
+        session, event_id=application.event_id, kind=NotifyKind.TRANSFERS_CHANGED
     )
     for member in decision.members:
         pool.free.pop(member.id, None)
@@ -444,7 +456,9 @@ async def leave_transfer(
 
     Метрики повторяют историю и растут после commit: `ft_transfer_exclusions_total` на каждую
     запись `transfer_left` с её причиной, `ft_transfers_dissolved_total` на каждое расформирование
-    с причиной выхода, с которого оно началось (`reason`, а не `member_left` из истории).
+    с причиной выхода, с которого оно началось (`reason`, а не `member_left` из истории). Выход
+    меняет состав, поэтому попутчикам ставится уведомление `transfers_changed`: серия выходов
+    одной транзакции дедуплицируется в одну рассылку.
 
     Порядок важен из-за CHECK `assigned_has_transfer` и FK без отложенной проверки: уходящая заявка
     меняет transfer_id и status одним UPDATE и флашится первой; трансфер удаляется только после
@@ -481,6 +495,11 @@ async def leave_transfer(
         },
     )
     defer_increment(session, metrics.transfer_exclusions_total.labels(reason.value))
+    # состав изменился: попутчикам (и админу) уйдёт уведомление после commit; серия выходов
+    # одной транзакции (пересчёт) дедуплицируется индексом в одну рассылку
+    await enqueue_notification(
+        session, event_id=application.event_id, kind=NotifyKind.TRANSFERS_CHANGED
+    )
 
     if len(remaining) >= 2:
         if all(app.departed_at is not None for app in remaining):
@@ -531,6 +550,7 @@ async def mark_transfer_departed(
     """Переводит трансфер в `departed` и пишет `transfer_departed`; без commit.
 
     Вызывать, когда все его заявки уехали; `actor` — тот, чьё действие к этому привело.
+    Состав изменился, поэтому попутчикам ставится уведомление `transfers_changed`.
     """
     await session.execute(
         update(Transfer).where(Transfer.id == transfer_id).values(status=TransferStatus.DEPARTED)
@@ -543,6 +563,8 @@ async def mark_transfer_departed(
         reason=AuditReason.ALL_DEPARTED,
         transfer_id=transfer_id,
     )
+    # состав уехал целиком — тоже изменение состава: уйдёт уведомление после commit
+    await enqueue_notification(session, event_id=event_id, kind=NotifyKind.TRANSFERS_CHANGED)
 
 
 async def all_departed(session: AsyncSession, transfer_id: uuid.UUID) -> bool:

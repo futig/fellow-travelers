@@ -43,6 +43,18 @@ docker compose up --build        # API на http://localhost:8000, провер�
 
 Без Docker: `.venv/Scripts/uvicorn app.main:app --reload` (нужен доступный PostgreSQL из `DATABASE_URL`).
 
+## MVP-настройки
+
+Две необязательные переменные (в `.env` или окружении compose, см. `.env.example`):
+
+- `FLIGHT_PROVIDER_TOKEN` — токен FlightAware AeroAPI. Без него поиск рейсов (`GET /flights/search`)
+  отвечает 503, а воркер не опрашивает рейсы поставщика.
+- `YANDEX_GO_TRACKING_ID` — ключ `appmetrica_tracking_id` для ссылок Яндекс Go. Без него
+  `yandex_go_url` в ответе `GET /my-trip` будет `null`.
+
+Клиент AeroAPI использует aiohttp; зависимость приходит вместе с aiogram (его транспорт), отдельно
+в `pyproject.toml` она не добавлялась.
+
 ## Разработка в браузере без Telegram
 
 Короткий путь — `make dev-setup` и `make dev` из корня репозитория (см. [README](../README.md#разработка)).

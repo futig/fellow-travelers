@@ -23,9 +23,11 @@ def _settings(*, debug: bool) -> Settings:
 
 
 def test_init_data_passes_validation_with_same_token() -> None:
+    # now в момент вызова: модульная константа отстаёт от auth_date на время прогона набора
+    now = datetime.now(UTC)
     for user in dev.DEV_USERS:
         raw = dev.build_init_data(user, BOT_TOKEN)
-        parsed = validate_init_data(raw, bot_token=BOT_TOKEN, max_age=MAX_AGE, now=NOW)
+        parsed = validate_init_data(raw, bot_token=BOT_TOKEN, max_age=MAX_AGE, now=now)
         assert parsed.user.id == user.telegram_id
         assert parsed.user.first_name == user.first_name
         assert parsed.user.last_name == user.last_name

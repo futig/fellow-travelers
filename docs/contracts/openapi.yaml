@@ -101,10 +101,10 @@ paths:
       tags: [events]
       summary: Изменить настройки группы (только админ)
       description: |
-        Все поля необязательны. pre-MVP: правка любых полей без пересчёта трансферов.
+        Все поля необязательны. Правка любых полей без пересчёта трансферов.
         Итоговая пара дат (с учётом текущих значений): ends_on < starts_on → 422 VALIDATION_ERROR, details.fields.ends_on.
-        MVP: изменение точек при назначенных трансферах — по правилам из «Требует уточнения / Изменения»,
-        `join_open=false` закрывает вступление.
+        Изменение точек не пересчитывает собранные трансферы: составы остаются, участники получают
+        уведомление в боте. `join_open=false` закрывает вступление.
       x-stage: pre-mvp
       requestBody:
         required: true
@@ -325,6 +325,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/Trip' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
         '422': { $ref: '#/components/responses/ValidationError' }
@@ -357,9 +358,9 @@ paths:
         (вторая заявка не создаётся). Заявка в статусе `cancelled` при PUT возвращается в `searching`.
         Поле `seek_companions` задаёт статус явно: `false` → `solo` без подбора (так можно сразу
         создать заявку «еду самостоятельно»), `true` → `searching` с подбором.
-        pre-MVP: при статусе `assigned` → 409 APPLICATION_LOCKED (независимо от `seek_companions`).
-        MVP: изменение назначенной заявки — проверка совместимости, при несовместимости заявка выходит
-        из трансфера и снова ищет попутчиков.
+        Изменение назначенной заявки (`assigned`): если новые данные совместимы с попутчиками,
+        заявка остаётся в трансфере; иначе выходит из него и снова ищет попутчиков.
+        `seek_companions=false` на назначенной заявке — выход из трансфера в `solo`.
         После «Уехал» → 409 ALREADY_DEPARTED.
       x-stage: pre-mvp
       requestBody:
@@ -453,8 +454,10 @@ paths:
       summary: Отметки «Я на месте» / «Уехал» (CAP-08). Отметка автора относится и к спутнику
       description: |
         Передаются только меняемые поля.
-        pre-MVP: `departed=true` необратимо — `departed=false` после отъезда → 409 ALREADY_DEPARTED.
-        MVP: исправление ошибочного «Уехал» по согласованному правилу.
+        `departed=true` отмечает отъезд; повтор идемпотентен.
+        `departed=false` после отъезда — исправление ошибочной отметки: заявка возвращается
+        в свой трансфер, пока он активен и состав совместим, иначе снова ищет попутчиков;
+        уехавший трансфер не восстанавливается, «еду самостоятельно» остаётся самостоятельным.
         Отметка «Уехал» на заявке в трансфере не отмечает остальных попутчиков.
       x-stage: pre-mvp
       requestBody:
@@ -512,6 +515,10 @@ paths:
           explode: true
         - name: trip_id
           in: query
+          schema: { type: string, format: uuid }
+        - name: arrival_location_id
+          in: query
+          description: Фильтр по аэропорту прибытия рейса участника; участники без рейса исключаются
           schema: { type: string, format: uuid }
       responses:
         '200':
@@ -603,6 +610,7 @@ paths:
       operationId: adminMarkApplicationDeparted
       tags: [admin]
       summary: Админ отмечает отъезд заявки
+      description: Повтор идемпотентен; заявка в статусе `cancelled` → 409 APPLICATION_LOCKED.
       x-stage: mvp
       responses:
         '200':
@@ -611,6 +619,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Application' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }   # APPLICATION_LOCKED
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
         '422': { $ref: '#/components/responses/ValidationError' }
@@ -678,6 +687,10 @@ paths:
             items: { $ref: '#/components/schemas/TripStatus' }
           style: form
           explode: true
+        - name: arrival_location_id
+          in: query
+          description: Фильтр рейсов табло по аэропорту прибытия
+          schema: { type: string, format: uuid }
       responses:
         '200':
           description: OK
@@ -1149,7 +1162,7 @@ components:
             yandex_go_url:
               type: [string, 'null']
               format: uri
-              description: 'MVP; null на pre-MVP или если у точек нет координат'
+              description: 'null, если у точек нет координат или ссылка такси не настроена на сервере'
 
     # ------------------------------------------------------------ админ
     AdminParticipant:
@@ -1211,7 +1224,7 @@ components:
     HistoryReason:
       type: string
       enum: [go_solo, cancel, resume_search, auto_match, auto_fill, incompatible_after_change,
-             member_left, all_departed, admin_edit]
+             member_left, all_departed, admin_edit, provider_update]
 
     ActorKind:
       type: string

@@ -134,10 +134,12 @@ async def test_rejected_requests_do_not_count(
     trip_id = await trip_at(db_session, event, 1)
     before = {name: total(name) for name in MATCH_METRICS}
 
-    locked = await put_app(api_client, db_session, event, body(trip_id))  # 409: уже в трансфере
+    # назначенную заявку теми же данными можно менять (MVP): 200 без изменений, подбора нет;
+    # несуществующий рейс — отказ; счётчики подбора в обоих случаях не двигаются
+    unchanged = await put_app(api_client, db_session, event, body(trip_id))
     unknown = await put_app(api_client, db_session, event, body(MISSING_TRIP_ID))  # 422
 
-    assert (locked.status_code, unknown.status_code) == (409, 422)
+    assert (unchanged.status_code, unknown.status_code) == (200, 422)
     assert {name: total(name) for name in MATCH_METRICS} == before
 
 

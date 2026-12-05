@@ -70,10 +70,19 @@ class AuditReason(StrEnum):
     MEMBER_LEFT = "member_left"
     ALL_DEPARTED = "all_departed"
     ADMIN_EDIT = "admin_edit"
+    PROVIDER_UPDATE = "provider_update"
 
 
 class JobKind(StrEnum):
     RECONCILE_TRIP = "reconcile_trip"
+
+
+class NotifyKind(StrEnum):
+    """О чём сообщаем участникам: состав трансфера, рейс, точки поездки."""
+
+    TRIP_CHANGED = "trip_changed"
+    TRANSFERS_CHANGED = "transfers_changed"
+    EVENT_POINTS_CHANGED = "event_points_changed"
 
 
 class JobStatus(StrEnum):
