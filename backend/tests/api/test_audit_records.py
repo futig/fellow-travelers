@@ -404,12 +404,15 @@ async def test_failed_scenarios_write_nothing(
     await apply(api_client, db_session, event, 42)
     await apply(api_client, db_session, event, 101)
     before = len(await rows(db_session, event))
-    trip_id = await trip_at(db_session, event)
+    # ровно те же данные, что в заявке: trip_at() создаёт новый рейс, он бы изменил trip_id
+    trip_id = uuid.UUID((await get_app(api_client, event)).json()["trip"]["id"])
 
-    locked = await put_app(api_client, db_session, event, body(trip_id))  # 409: назначена группа
+    # назначенную заявку теми же данными можно менять (MVP): 200, но ничего не изменилось —
+    # ни записи истории, ни подбора; несуществующий рейс по-прежнему отказ
+    unchanged = await put_app(api_client, db_session, event, body(trip_id))
     unknown = await put_app(api_client, db_session, event, body(uuid.uuid4()))  # 422: нет рейса
 
-    assert (locked.status_code, unknown.status_code) == (409, 422)
+    assert (unchanged.status_code, unknown.status_code) == (200, 422)
     assert len(await rows(db_session, event)) == before
 
 

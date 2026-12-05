@@ -2,8 +2,8 @@
 
 Идентификаторов и значений из пути (invite-код, uuid) в лейблах нет: `route` — шаблон маршрута,
 `method` — из списка стандартных методов, `status` — число, остальные лейблы — значения
-закрытых `StrEnum` (триггер и вид размещения ниже, `AuditReason`, `JobKind`, `JobOutcome`,
-`JobStatus`). Иначе число рядов росло бы без границы.
+закрытых `StrEnum` (триггер и вид размещения ниже, `AuditReason`, `FlightPollOutcome`,
+`JobKind`, `JobOutcome`, `JobStatus`, `NotifyKind`). Иначе число рядов росло бы без границы.
 
 Счётчики подбора и воркера обновляются после commit (см. `app.observability.deferred`), поэтому
 откатившийся сценарий их не меняет.
@@ -49,6 +49,15 @@ class PlacementKind(StrEnum):
     NONE = "none"
 
 
+class FlightPollOutcome(StrEnum):
+    """Чем кончился опрос рейса у поставщика воркером."""
+
+    OK = "ok"  # поставщик отдал данные, рейс изменился
+    NO_CHANGE = "no_change"  # данные совпали с сохранёнными
+    NO_DATA = "no_data"  # поставщик не знает такого рейса (`fetch` вернул None)
+    ERROR = "error"  # поставщик недоступен (`ProviderUnavailableError`)
+
+
 match_placements_total = Counter(
     "ft_match_placements_total",
     "Размещения заявок: по триггеру и результату",
@@ -91,6 +100,25 @@ worker_oldest_job_age_seconds = Gauge(
 worker_last_poll_timestamp_seconds = Gauge(
     "ft_worker_last_poll_timestamp_seconds",
     "Unix-время последнего опроса очереди воркером",
+)
+flight_polls_total = Counter(
+    "ft_flight_polls_total",
+    "Опросы рейсов у поставщика воркером по исходу",
+    ["outcome"],
+)
+notifications_total = Counter(
+    "ft_notifications_total",
+    "Попытки разослать уведомление по виду и исходу",
+    ["kind", "outcome"],
+)
+notifications_sent_total = Counter(
+    "ft_notifications_sent_total",
+    "Доставленные участникам сообщения по виду уведомления",
+    ["kind"],
+)
+events_deleted_total = Counter(
+    "ft_events_deleted_total",
+    "Группы, удалённые воркером по правилу хранения (неделя после отъезда или конца события)",
 )
 
 

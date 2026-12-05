@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.models import ApplicationStatus, Event, TransferStatus, User
 from tests.api.conftest import USER_TELEGRAM_ID, auth_headers
 from tests.factories import (
+    get_location,
     make_application,
     make_event,
     make_membership,
@@ -180,7 +181,12 @@ async def test_member_gets_403(
 
 @pytest.mark.parametrize(
     "params",
-    [{"status": "bogus"}, {"status": ["searching", "bogus"]}, {"trip_id": "not-a-uuid"}],
+    [
+        {"status": "bogus"},
+        {"status": ["searching", "bogus"]},
+        {"trip_id": "not-a-uuid"},
+        {"arrival_location_id": "not-a-uuid"},
+    ],
 )
 async def test_invalid_filter_is_422(
     api_client: AsyncClient, event: Event, params: dict[str, Any]
@@ -303,6 +309,35 @@ async def test_filter_unknown_trip_gives_empty(
 
     assert response.json()["participants"] == []
     assert counters(response)[0] == 9
+
+
+async def test_filter_arrival_location(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    svo = (await get_location(db_session, "SVO")).id
+    dme = (await get_location(db_session, "DME")).id
+    to_svo = await make_trip(
+        db_session, event_id=event.id, arrival_location_id=svo, scheduled_arrival=BASE
+    )
+    to_dme = await make_trip(
+        db_session,
+        event_id=event.id,
+        arrival_location_id=dme,
+        scheduled_arrival=BASE + timedelta(minutes=30),
+    )
+    await applied(db_session, event, "Ann", 0, trip_id=to_svo.id)
+    await applied(db_session, event, "Ben", 0, trip_id=to_dme.id)
+    await person(db_session, event, "Zed")  # без заявки
+    unfiltered = counters(await get_participants(api_client, event.id))
+
+    by_svo = await get_participants(api_client, event.id, params={"arrival_location_id": str(svo)})
+    by_dme = await get_participants(api_client, event.id, params={"arrival_location_id": str(dme)})
+
+    assert names(by_svo) == ["Ann"]
+    assert names(by_dme) == ["Ben"]
+    assert counters(by_svo) == counters(by_dme) == unfiltered
+    # без фильтра в списке все, включая участника без заявки; фильтр его убирает
+    assert names(await get_participants(api_client, event.id)) == ["Ann", "Ben", "Zed"]
 
 
 async def test_order(api_client: AsyncClient, db_session: AsyncSession, event: Event) -> None:
