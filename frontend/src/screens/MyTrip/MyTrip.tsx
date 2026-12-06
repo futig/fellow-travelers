@@ -212,7 +212,7 @@ export function MyTrip() {
 
   return (
     <Screen>
-      <ScreenHeader eyebrow={EYEBROW} title={tripTitle(myTrip, now)} />
+      <ScreenHeader eyebrow={EYEBROW} title={tripTitle(myTrip, now)} subtitle={loadedEvent.title} />
       <div className={styles.content}>
         {adminLink}
         <FlightInfo trip={app.trip} baggageCount={app.baggage_count} />

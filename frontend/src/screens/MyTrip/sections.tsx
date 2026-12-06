@@ -29,6 +29,7 @@ export function MeetSection({ event }: { event: Event }) {
       )}
       <p className={styles.text}>Место сбора: {meeting}</p>
       {pickup !== meeting && <p className={styles.text}>Посадка в такси: {pickup}</p>}
+      <p className={styles.text}>Куда едем: {event.destination.address}</p>
       <Button
         variant="secondary"
         icon={<Icon icon={MapPin} />}

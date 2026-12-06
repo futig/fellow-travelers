@@ -408,6 +408,8 @@ async def set_transfer_members(
             transfer_id=transfer.id,
         )
     if removed or added:
+        # ручное решение фиксирует состав: автоподбор не дополняет его (CAP-06)
+        transfer.origin = TransferOrigin.ADMIN
         await session.flush()
         # состав изменился: попутчикам уйдёт уведомление после commit (дедупликация индексом)
         await enqueue_notification(session, event_id=event.id, kind=NotifyKind.TRANSFERS_CHANGED)
