@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 import pytest
+from aiogram.utils.token import TokenValidationError
 from prometheus_client import REGISTRY
 
 import app.worker as worker
@@ -195,6 +196,50 @@ async def test_run_pauses_after_error_instead_of_spinning(
     await asyncio.wait_for(task, TIMEOUT)
 
     assert 1 <= script.calls <= 4  # с паузой 0,2 с за 0,5 с не больше нескольких попыток
+
+
+async def test_invalid_bot_token_disables_notifications_and_worker_continues(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Невалидный BOT_TOKEN — один WARNING, рассылка выключается, цикл продолжает работу."""
+    calls = 0
+
+    async def process(session_factory: Any) -> None:
+        nonlocal calls
+        calls += 1
+
+    async def pending(session_factory: Any) -> bool:
+        return True
+
+    def invalid_bot() -> Any:
+        raise TokenValidationError("bad token")
+
+    async def retention(session_factory: Any) -> int:
+        return 0
+
+    monkeypatch.setattr(worker, "process_next", process)
+    monkeypatch.setattr(worker, "has_pending_notification", pending)
+    monkeypatch.setattr(worker, "build_bot", invalid_bot)
+    monkeypatch.setattr(worker, "_delete_expired", retention)
+    caplog.set_level(logging.WARNING)
+    stop = asyncio.Event()
+    task = asyncio.ensure_future(
+        worker.run(stop, poll_interval=0.01, flight_provider_factory=lambda: None)
+    )
+
+    for _ in range(300):
+        warnings = [r for r in caplog.records if r.name == worker.__name__]
+        if calls >= 3 and warnings:
+            break
+        await asyncio.sleep(0.01)
+    stop.set()
+    await asyncio.wait_for(task, TIMEOUT)
+
+    assert calls >= 3
+    (record,) = [r for r in caplog.records if r.name == worker.__name__]
+    assert record.levelno == logging.WARNING
+    assert "BOT_TOKEN" in record.getMessage()
+    assert "рассылка уведомлений отключена" in record.getMessage()
 
 
 # Windows: os.kill(pid, SIGTERM) — это TerminateProcess: убивает pytest, сигнал не доставляется.
