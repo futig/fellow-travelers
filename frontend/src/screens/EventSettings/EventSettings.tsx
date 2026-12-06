@@ -11,6 +11,7 @@ import { SectionHeader } from '../../ui/SectionHeader/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
 import { OpenInTelegramScreen } from '../ErrorScreen/ErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import { EventForm } from '../EventForm/EventForm.tsx';
 import { eventToForm, formToUpdate } from '../EventForm/eventForm';
 import styles from './EventSettings.module.css';
@@ -63,7 +64,12 @@ export function EventSettings() {
 
   return (
     <Screen>
-      <ScreenHeader eyebrow="Администратор" title="Настройки группы" subtitle={event.title} />
+      <ScreenHeader
+        eyebrow="Администратор"
+        title="Настройки группы"
+        subtitle={event.title}
+        onEyebrowClick={back}
+      />
       <EventForm
         initial={eventToForm(event)}
         submitLabel="Сохранить"
@@ -75,6 +81,10 @@ export function EventSettings() {
           else save.mutate(body, { onSuccess: back });
         }}
       />
+      <p className={styles.hint}>
+        Изменения точек не пересчитывают уже собранные трансферы — участники получат уведомление в
+        боте
+      </p>
       <section className={styles.join}>
         <SectionHeader
           title="Вступление"
@@ -104,6 +114,7 @@ export function EventSettings() {
           </p>
         )}
       </section>
+      <AdminBackButton onClick={back} />
     </Screen>
   );
 }

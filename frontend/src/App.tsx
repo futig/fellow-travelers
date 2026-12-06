@@ -1,9 +1,17 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { createMemoryRouter, Navigate, RouterProvider, type RouteObject } from 'react-router';
+import {
+  createMemoryRouter,
+  Navigate,
+  RouterProvider,
+  useLocation,
+  useParams,
+  type RouteObject,
+} from 'react-router';
 import { createQueryClient } from './api/queryClient';
 import { StartParamContext } from './lib/startParamContext';
 import { parseStartParam, startParamToPath } from './lib/startParam';
 import { getStartParamRaw } from './lib/telegram';
+import { AdminHistory } from './screens/AdminHistory/AdminHistory';
 import { AdminHub } from './screens/AdminHub/AdminHub';
 import { AdminInvite } from './screens/AdminInvite/AdminInvite';
 import { ApplicationWizard } from './screens/ApplicationWizard/ApplicationWizard';
@@ -16,12 +24,23 @@ import { Join } from './screens/Join/Join';
 import { MyTrip } from './screens/MyTrip/MyTrip';
 import { Profile } from './screens/Profile/Profile';
 import { TransferDetails } from './screens/TransferDetails/TransferDetails';
+import { TransferEditor } from './screens/TransferEditor/TransferEditor';
 import { TripForm } from './screens/TripForm/TripForm.tsx';
 import { Trips } from './screens/Trips/Trips';
 
 const queryClient = createQueryClient();
 
 const startParam = parseStartParam(getStartParamRaw());
+
+/** Старая ссылка на табло теперь ведёт в объединённые «Рейсы и табло». */
+function BoardRedirect() {
+  const { id } = useParams();
+  const { search } = useLocation();
+  const params = new URLSearchParams(search);
+  params.delete('trip');
+  const query = params.toString();
+  return <Navigate to={`/events/${id ?? ''}/admin/trips${query ? `?${query}` : ''}`} replace />;
+}
 
 export const routes: RouteObject[] = [
   {
@@ -38,12 +57,16 @@ export const routes: RouteObject[] = [
       // Мастер заявки: шаги — внутреннее состояние экрана, а не записи истории.
       { path: '/events/:id/apply', element: <ApplicationWizard /> },
       { path: '/events/:id/admin', element: <AdminHub /> },
+      { path: '/events/:id/admin/board', element: <BoardRedirect /> },
+      { path: '/events/:id/admin/history', element: <AdminHistory /> },
       { path: '/events/:id/admin/settings', element: <EventSettings /> },
       { path: '/events/:id/admin/invite', element: <AdminInvite /> },
       { path: '/events/:id/admin/trips', element: <Trips /> },
       { path: '/events/:id/admin/trips/new', element: <TripForm /> },
       { path: '/events/:id/admin/trips/:tripId', element: <TripForm /> },
+      { path: '/events/:id/admin/transfers/new', element: <TransferEditor /> },
       { path: '/events/:id/admin/transfers/:tid', element: <TransferDetails /> },
+      { path: '/events/:id/admin/transfers/:tid/edit', element: <TransferEditor /> },
       // Неизвестный путь (в т.ч. deep link на ещё не готовый экран) — на «Мои группы».
       { path: '*', element: <Navigate to="/" replace /> },
     ],

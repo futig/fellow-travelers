@@ -6,11 +6,14 @@ import {
   adminMemberCaption,
   readFilters,
   readTab,
+  readTripFilters,
   setTab,
   setTrip,
+  setTripAirport,
   sortParticipants,
   sortTransfers,
   toggleStatus,
+  toggleTripStatus,
   transferNumbers,
   transferState,
 } from './admin';
@@ -50,6 +53,25 @@ describe('вкладки и фильтры', () => {
     expect(setTrip(p, '').has('trip')).toBe(false);
     expect(setTab(p, 'participants').has('tab')).toBe(false);
     expect(setTab(new URLSearchParams(), 'transfers').get('tab')).toBe('transfers');
+  });
+
+  it('рейсы: статусы в порядке чипов и аэропорт', () => {
+    expect(readTripFilters(new URLSearchParams())).toEqual({ status: [] });
+    expect(
+      readTripFilters(
+        new URLSearchParams('status=landed&status=bogus&status=delayed&airport=a&trip=t'),
+      ),
+    ).toEqual({ status: ['delayed', 'landed'], airport: 'a' });
+
+    let p = new URLSearchParams('airport=a');
+    p = toggleTripStatus(p, 'cancelled');
+    p = toggleTripStatus(p, 'delayed');
+    expect(p.toString()).toBe('airport=a&status=delayed&status=cancelled');
+    p = toggleTripStatus(p, 'delayed');
+    expect(p.getAll('status')).toEqual(['cancelled']);
+    p = setTripAirport(p, 'b');
+    expect(p.get('airport')).toBe('b');
+    expect(setTripAirport(p, '').has('airport')).toBe(false);
   });
 });
 

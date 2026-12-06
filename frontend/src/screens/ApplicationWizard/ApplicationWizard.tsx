@@ -248,6 +248,7 @@ export function ApplicationWizard() {
         <ReviewStep
           trip={draft.trip}
           input={input}
+          assigned={application.data?.status === 'assigned'}
           onEdit={(section) => open(SECTION_VIEW[section])}
           onSubmit={submit}
           pending={upsert.isPending}

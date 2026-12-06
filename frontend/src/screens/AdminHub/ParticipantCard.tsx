@@ -1,14 +1,17 @@
 import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { useMarkAdminApplicationDeparted } from '../../api/hooks';
 import type { AdminParticipant } from '../../api/types';
 import { formatTime } from '../../lib/datetime';
 import { formatBaggage, formatFlightNumber, formatName, formatWait } from '../../lib/format';
-import { APPLICATION_STATUS_LABEL } from '../../lib/status';
+import { APPLICATION_STATUS_LABEL, TRIP_STATUS_LABEL } from '../../lib/status';
 import { Avatar } from '../../ui/Avatar/Avatar';
 import { ContactLinks, contactsLine } from '../../ui/FellowList/ContactLinks';
 import { Icon } from '../../ui/Icon/Icon';
 import styles from './AdminTabs.module.css';
 
 interface Props {
+  eventId: string;
   participant: AdminParticipant;
   /** Номер назначенного трансфера (`transferNumbers`); нет — трансферы ещё не загружены. */
   transferNumber?: number;
@@ -16,10 +19,18 @@ interface Props {
 }
 
 /** Карточка участника для организатора: контакты, рейс, багаж, ожидание, статус, отметки, трансфер. */
-export function ParticipantCard({ participant, transferNumber, onOpenTransfer }: Props) {
+export function ParticipantCard({ eventId, participant, transferNumber, onOpenTransfer }: Props) {
   const { contact, application: app } = participant;
   const name = formatName(contact.first_name, contact.last_name);
   const contacts = contactsLine(contact);
+  const [confirmDeparted, setConfirmDeparted] = useState(false);
+  const departed = useMarkAdminApplicationDeparted(eventId);
+  const canDepart = app !== null && !app.departed_at && app.status !== 'cancelled';
+
+  function markDeparted() {
+    if (!app) return;
+    departed.mutate(app.id, { onSuccess: () => setConfirmDeparted(false) });
+  }
   return (
     <article className={styles.participant} aria-label={name}>
       <div className={styles.participantHead}>
@@ -48,6 +59,10 @@ export function ParticipantCard({ participant, transferNumber, onOpenTransfer }:
             {formatTime(app.trip.effective_arrival, app.trip.arrival_location.timezone)}
           </p>
           <p className={styles.caption}>
+            {app.trip.departure_location.city} → {app.trip.arrival_location.city} ·{' '}
+            {TRIP_STATUS_LABEL[app.trip.status]}
+          </p>
+          <p className={styles.caption}>
             Багаж: {formatBaggage(app.baggage_count)} ·{' '}
             {app.max_wait_minutes > 0 ? `Ждёт: ${formatWait(app.max_wait_minutes)}` : 'Не ждёт'}
           </p>
@@ -70,6 +85,46 @@ export function ParticipantCard({ participant, transferNumber, onOpenTransfer }:
               {transferNumber ? `Трансфер ${transferNumber}` : 'Трансфер'}
               <Icon icon={ChevronRight} size={16} />
             </button>
+          )}
+          {canDepart && !confirmDeparted && (
+            <button
+              type="button"
+              className={styles.linkButton}
+              onClick={() => setConfirmDeparted(true)}
+            >
+              Отметить отъезд
+            </button>
+          )}
+          {confirmDeparted && (
+            <div className={styles.confirm}>
+              <p className={styles.caption}>Отметить отъезд?</p>
+              <div className={styles.confirmActions}>
+                <button
+                  type="button"
+                  className={styles.danger}
+                  onClick={markDeparted}
+                  disabled={departed.isPending}
+                >
+                  Да, уехал
+                </button>
+                <button
+                  type="button"
+                  className={styles.linkButton}
+                  onClick={() => {
+                    departed.reset();
+                    setConfirmDeparted(false);
+                  }}
+                  disabled={departed.isPending}
+                >
+                  Отмена
+                </button>
+              </div>
+              {departed.error && (
+                <p className={styles.error} role="alert">
+                  {departed.error.message}
+                </p>
+              )}
+            </div>
           )}
         </div>
       ) : (

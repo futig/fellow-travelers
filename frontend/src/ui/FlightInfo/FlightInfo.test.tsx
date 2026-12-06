@@ -14,8 +14,15 @@ describe('FlightInfo', () => {
     expect(screen.getByText(/12:25/)).toBeInTheDocument();
     expect(screen.getByText('Москва, SVO')).toBeInTheDocument();
     expect(screen.getByText('● По расписанию')).toBeInTheDocument();
-    expect(screen.queryByText(/организатором/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Расписание внесено организатором/)).toBeInTheDocument();
+    expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('данные поставщика отмечены и содержат время обновления', () => {
+    render(<FlightInfo trip={makeTrip({ source: 'provider' })} />);
+    expect(screen.getByText(/Данные поставщика/)).toBeInTheDocument();
+    expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
   });
 
   it('задержка: расчётное время и зачёркнутое плановое', () => {
@@ -23,11 +30,11 @@ describe('FlightInfo', () => {
       estimated_arrival: '2026-08-22T13:10:00+03:00',
       effective_arrival: '2026-08-22T13:10:00+03:00',
     });
-    render(<FlightInfo trip={trip} showSource />);
+    render(<FlightInfo trip={trip} />);
     expect(screen.getByText('● Задержан')).toBeInTheDocument();
     expect(screen.getByText(/13:10/)).toHaveClass('late');
     expect(screen.getByText(/12:25/).closest('s')).not.toBeNull();
-    expect(screen.getByText('Расписание внесено организатором')).toBeInTheDocument();
+    expect(screen.getByText(/Расписание внесено организатором/)).toBeInTheDocument();
   });
 
   it('status=delayed без расчётного времени: «Задержан», без зачёркнутого времени', () => {

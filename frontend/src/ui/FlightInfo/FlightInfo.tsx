@@ -1,6 +1,11 @@
 import { Pencil, Plane } from 'lucide-react';
 import type { components } from '../../api/schema';
-import { arrivalDayShift, formatDayMonth, formatTime } from '../../lib/datetime';
+import {
+  arrivalDayShift,
+  formatDayMonth,
+  formatDayMonthTime,
+  formatTime,
+} from '../../lib/datetime';
 import { formatBaggage, formatFlightNumber } from '../../lib/format';
 import { Icon } from '../Icon/Icon';
 import styles from './FlightInfo.module.css';
@@ -11,8 +16,8 @@ interface Props {
   trip: Trip;
   /** Число чемоданов в строке даты; не передано — не показываем. */
   baggageCount?: number;
-  /** Пометка «Расписание внесено организатором» для `source=manual`. */
-  showSource?: boolean;
+  /** Без собственной карточки — когда FlightInfo вставляется в другую белую карточку. */
+  bare?: boolean;
   /** Кнопка-карандаш рядом с номером. */
   onEdit?: () => void;
   editLabel?: string;
@@ -43,12 +48,12 @@ function tripStatus(trip: Trip): { text: string; tone: Tone } | null {
     case 'departed':
       return { text: 'Вылетел', tone: 'accent' };
     default:
-      return null;
+      return { text: 'Нет данных', tone: 'accent' };
   }
 }
 
 /** Карточка рейса: номер, дата, время вылета и прилёта в поясах своих аэропортов, статус. */
-export function FlightInfo({ trip, baggageCount, showSource = false, onEdit, editLabel }: Props) {
+export function FlightInfo({ trip, baggageCount, bare = false, onEdit, editLabel }: Props) {
   const dep = trip.departure_location;
   const arr = trip.arrival_location;
   const delayed = isTripDelayed(trip);
@@ -65,7 +70,7 @@ export function FlightInfo({ trip, baggageCount, showSource = false, onEdit, edi
   const number = formatFlightNumber(trip.number);
 
   return (
-    <section className={styles.card} aria-label={`Рейс ${number}`}>
+    <section className={`${styles.card} ${bare ? styles.bare : ''}`} aria-label={`Рейс ${number}`}>
       <div className={styles.head}>
         <div className={styles.headText}>
           <p className={styles.number}>{number}</p>
@@ -122,9 +127,10 @@ export function FlightInfo({ trip, baggageCount, showSource = false, onEdit, edi
       </div>
 
       {status && <p className={`${styles.status} ${styles[status.tone]}`}>● {status.text}</p>}
-      {showSource && trip.source === 'manual' && (
-        <p className={styles.source}>Расписание внесено организатором</p>
-      )}
+      <p className={styles.source}>
+        {trip.source === 'manual' ? 'Расписание внесено организатором' : 'Данные поставщика'} ·
+        обновлено {formatDayMonthTime(trip.updated_at, arr.timezone)}
+      </p>
     </section>
   );
 }

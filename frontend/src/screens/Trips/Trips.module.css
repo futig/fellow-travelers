@@ -5,6 +5,65 @@
   padding-top: 20px;
 }
 
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.chip {
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-accent);
+  border-radius: var(--radius-m);
+  background: var(--shape-base);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chipActive {
+  border-color: var(--shape-dark);
+  background: var(--shape-dark);
+  color: var(--text-inverted-heavy);
+}
+
+.select {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.selectLabel {
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--text-heavy);
+}
+
+.selectInput {
+  width: 100%;
+  height: 50px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--shape-base);
+  font: inherit;
+  font-size: 16px;
+  color: var(--text-heavy);
+}
+
 .list {
   display: flex;
   flex-direction: column;
@@ -14,9 +73,32 @@
   list-style: none;
 }
 
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--radius-l);
+  background: var(--shape-base);
+}
+
+.actions {
+  padding-top: 12px;
+  border-top: 1px solid var(--line-base);
+}
+
 .footer {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 24px;
+  padding-top: 12px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

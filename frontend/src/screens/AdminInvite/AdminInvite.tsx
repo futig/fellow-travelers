@@ -10,6 +10,7 @@ import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import styles from './AdminInvite.module.css';
 
 /** Текст для «Поделиться». */
@@ -20,7 +21,7 @@ export function inviteShareText(title: string): string {
 /** Приглашение `/events/:id/admin/invite`: код, ссылка, «Поделиться» и копирование. */
 export function AdminInvite() {
   const eventId = useParams().id ?? '';
-  useBack(`/events/${eventId}/admin`);
+  const back = useBack(`/events/${eventId}/admin`);
   const event = useEvent(eventId);
   const invite = useInvite(eventId, { enabled: event.data?.is_admin === true });
   // Отклик о копировании — для всех через aria-live.
@@ -58,6 +59,7 @@ export function AdminInvite() {
         eyebrow="Администратор"
         title="Приглашение"
         subtitle="Отправьте ссылку участникам или продиктуйте код"
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         {!group.join_open && (
@@ -90,6 +92,7 @@ export function AdminInvite() {
           {status?.text}
         </p>
       </div>
+      <AdminBackButton onClick={back} />
     </Screen>
   );
 }

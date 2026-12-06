@@ -1,4 +1,4 @@
-import { CarTaxiFront, CircleCheck, MessageCircle, Search } from 'lucide-react';
+import { CarTaxiFront, CircleCheck, MapPin, MessageCircle, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { Application, Event, MyTrip, Transfer } from '../../api/types';
 import {
@@ -7,6 +7,7 @@ import {
   isTelegramChatUrl,
   openExternal,
 } from '../../lib/links';
+import { yandexMapsUrl } from '../../lib/maps';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
 import { FellowList } from '../../ui/FellowList/FellowList';
@@ -28,6 +29,13 @@ export function MeetSection({ event }: { event: Event }) {
       )}
       <p className={styles.text}>Место сбора: {meeting}</p>
       {pickup !== meeting && <p className={styles.text}>Посадка в такси: {pickup}</p>}
+      <Button
+        variant="secondary"
+        icon={<Icon icon={MapPin} />}
+        onClick={() => openExternal(yandexMapsUrl(event.meeting_point))}
+      >
+        Открыть место сбора на карте
+      </Button>
       {chatUrl && isTelegramChatUrl(chatUrl) && (
         <Button
           variant="secondary"

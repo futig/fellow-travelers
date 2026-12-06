@@ -69,6 +69,13 @@ describe('EventSettings', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${HUB}$`));
   });
 
+  it('«К управлению группой» возвращает в хаб', async () => {
+    api.fetchEvent.mockResolvedValue(makeEvent());
+    renderSettings();
+    await userEvent.click(await screen.findByRole('button', { name: /К управлению группой/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent(new RegExp(`^${HUB}$`));
+  });
+
   it('«Закрыть вступление» → подтверждение → PATCH {join_open:false}', async () => {
     api.fetchEvent.mockResolvedValue(makeEvent());
     api.updateEvent.mockResolvedValue(makeEvent({ join_open: false }));

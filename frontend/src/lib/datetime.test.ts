@@ -4,6 +4,7 @@ import {
   formatCountdown,
   formatDateRange,
   formatDayMonth,
+  formatDayMonthTime,
   formatOffsetTime,
   formatTime,
   isoDateInZone,
@@ -219,5 +220,11 @@ describe('formatOffsetTime', () => {
     expect(formatOffsetTime('2026-08-22T12:40:00+05:00')).toBe('12:40');
     expect(formatOffsetTime('2026-08-22T23:05:00Z')).toBe('23:05');
     expect(formatOffsetTime('мусор')).toBe('');
+  });
+});
+
+describe('formatDayMonthTime', () => {
+  it('дата и время в поясе точки', () => {
+    expect(formatDayMonthTime('2026-08-22T01:05:00Z', 'Europe/Moscow')).toBe('22 августа, 04:05');
   });
 });

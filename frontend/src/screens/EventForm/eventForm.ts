@@ -1,4 +1,5 @@
 import type { Event, EventCreate, EventUpdate, Point } from '../../api/types';
+import { formatCoordinates, parseCoordinates } from '../../lib/coordinates';
 import { isTelegramChatUrl } from '../../lib/links';
 
 /** Значения формы группы — строки как в полях ввода. */
@@ -7,10 +8,14 @@ export interface EventFormValues {
   starts_on: string;
   ends_on: string;
   meeting_address: string;
+  /** «Широта, долгота» для карты и Яндекс Go; пусто — координат нет. */
+  meeting_coords: string;
   /** Посадка в такси там же, где сбор (`pickup_point: null`). */
   pickup_same: boolean;
   pickup_address: string;
+  pickup_coords: string;
   destination_address: string;
+  destination_coords: string;
   meeting_instruction: string;
   chat_url: string;
 }
@@ -30,27 +35,38 @@ export const EMPTY_EVENT_FORM: EventFormValues = {
   starts_on: '',
   ends_on: '',
   meeting_address: '',
+  meeting_coords: '',
   pickup_same: true,
   pickup_address: '',
+  pickup_coords: '',
   destination_address: '',
+  destination_coords: '',
   meeting_instruction: '',
   chat_url: '',
 };
 
 /**
  * Группа → значения формы. В ответе `pickup_point` уже подставлен (равен месту сбора, если не задан),
- * поэтому «посадка там же» — когда адреса совпадают.
+ * поэтому «посадка там же» — когда совпадают и адрес, и координаты.
  */
 export function eventToForm(event: Event): EventFormValues {
-  const same = event.pickup_point.address === event.meeting_point.address;
+  const pickup = event.pickup_point;
+  const meeting = event.meeting_point;
+  const same =
+    pickup.address === meeting.address &&
+    (pickup.lat ?? null) === (meeting.lat ?? null) &&
+    (pickup.lon ?? null) === (meeting.lon ?? null);
   return {
     title: event.title,
     starts_on: event.starts_on,
     ends_on: event.ends_on,
-    meeting_address: event.meeting_point.address,
+    meeting_address: meeting.address,
+    meeting_coords: formatCoordinates(meeting.lat, meeting.lon),
     pickup_same: same,
-    pickup_address: same ? '' : event.pickup_point.address,
+    pickup_address: same ? '' : pickup.address,
+    pickup_coords: same ? '' : formatCoordinates(pickup.lat, pickup.lon),
     destination_address: event.destination.address,
+    destination_coords: formatCoordinates(event.destination.lat, event.destination.lon),
     meeting_instruction: event.meeting_instruction,
     chat_url: event.chat_url ?? '',
   };
@@ -61,6 +77,12 @@ function required(value: string, message: string, max?: number): string | undefi
   if (!v) return message;
   if (max !== undefined && v.length > max) return `Не длиннее ${max} символов`;
   return undefined;
+}
+
+/** Ошибка необязательных координат; пустое поле допустимо. */
+export function coordinatesError(value: string): string | undefined {
+  const parsed = parseCoordinates(value);
+  return parsed.kind === 'error' ? parsed.message : undefined;
 }
 
 export const DATES_ORDER_ERROR = 'Дата окончания раньше даты начала';
@@ -81,10 +103,13 @@ export function validateEventForm(v: EventFormValues): EventFormErrors {
     starts_on: required(v.starts_on, 'Укажите дату начала'),
     ends_on: required(v.ends_on, 'Укажите дату окончания'),
     meeting_address: required(v.meeting_address, 'Укажите место сбора', ADDRESS_MAX),
+    meeting_coords: coordinatesError(v.meeting_coords),
     pickup_address: v.pickup_same
       ? undefined
       : required(v.pickup_address, 'Укажите точку посадки', ADDRESS_MAX),
+    pickup_coords: v.pickup_same ? undefined : coordinatesError(v.pickup_coords),
     destination_address: required(v.destination_address, 'Укажите адрес назначения', ADDRESS_MAX),
+    destination_coords: coordinatesError(v.destination_coords),
     meeting_instruction: required(
       v.meeting_instruction,
       'Напишите инструкцию для участников',
@@ -99,9 +124,18 @@ export function validateEventForm(v: EventFormValues): EventFormErrors {
   ) as EventFormErrors;
 }
 
-/** Точка по адресу. Координаты старого адреса при смене адреса неверны, поэтому не переносим. */
-function point(address: string): Point {
-  return { address: address.trim() };
+/**
+ * Точка по адресу и необязательным координатам. Если адрес поменяли, старые координаты
+ * к нему не относятся — форма очищает их при изменении адреса.
+ */
+function point(address: string, coords: string): Point {
+  const parsed = parseCoordinates(coords);
+  const result: Point = { address: address.trim() };
+  if (parsed.kind === 'ok') {
+    result.lat = parsed.value.lat;
+    result.lon = parsed.value.lon;
+  }
+  return result;
 }
 
 export function formToCreate(v: EventFormValues): EventCreate {
@@ -110,9 +144,9 @@ export function formToCreate(v: EventFormValues): EventCreate {
     title: v.title.trim(),
     starts_on: v.starts_on,
     ends_on: v.ends_on,
-    meeting_point: point(v.meeting_address),
-    pickup_point: v.pickup_same ? null : point(v.pickup_address),
-    destination: point(v.destination_address),
+    meeting_point: point(v.meeting_address, v.meeting_coords),
+    pickup_point: v.pickup_same ? null : point(v.pickup_address, v.pickup_coords),
+    destination: point(v.destination_address, v.destination_coords),
     meeting_instruction: v.meeting_instruction.trim(),
     chat_url: chat || null,
   };
@@ -131,22 +165,33 @@ export function formToUpdate(v: EventFormValues, event: Event): EventUpdate {
   if (v.ends_on !== initial.ends_on) body.ends_on = v.ends_on;
 
   const meeting = v.meeting_address.trim();
-  const meetingChanged = meeting !== initial.meeting_address;
-  if (meetingChanged) body.meeting_point = point(meeting);
+  const meetingCoords = v.meeting_coords.trim();
+  const meetingChanged =
+    meeting !== initial.meeting_address || meetingCoords !== initial.meeting_coords;
+  if (meetingChanged) body.meeting_point = point(meeting, meetingCoords);
 
   if (v.pickup_same) {
     // Явный null: посадка следует за местом сбора, в том числе после его изменения.
     if (!initial.pickup_same || meetingChanged) body.pickup_point = null;
   } else {
     const pickup = v.pickup_address.trim();
-    if (initial.pickup_same || pickup !== initial.pickup_address) {
-      body.pickup_point = point(pickup);
+    const pickupCoords = v.pickup_coords.trim();
+    if (
+      initial.pickup_same ||
+      pickup !== initial.pickup_address ||
+      pickupCoords !== initial.pickup_coords
+    ) {
+      body.pickup_point = point(pickup, pickupCoords);
     }
   }
 
   const destination = v.destination_address.trim();
-  if (destination !== initial.destination_address) {
-    body.destination = point(destination);
+  const destinationCoords = v.destination_coords.trim();
+  if (
+    destination !== initial.destination_address ||
+    destinationCoords !== initial.destination_coords
+  ) {
+    body.destination = point(destination, destinationCoords);
   }
   const instruction = v.meeting_instruction.trim();
   if (instruction !== initial.meeting_instruction) body.meeting_instruction = instruction;
@@ -160,20 +205,26 @@ const API_FIELD_TO_FORM: Record<string, EventFormField> = {
   starts_on: 'starts_on',
   ends_on: 'ends_on',
   meeting_point: 'meeting_address',
+  'meeting_point.lat': 'meeting_coords',
+  'meeting_point.lon': 'meeting_coords',
   pickup_point: 'pickup_address',
+  'pickup_point.lat': 'pickup_coords',
+  'pickup_point.lon': 'pickup_coords',
   destination: 'destination_address',
+  'destination.lat': 'destination_coords',
+  'destination.lon': 'destination_coords',
   meeting_instruction: 'meeting_instruction',
   chat_url: 'chat_url',
 };
 
 /**
- * `details.fields` из 422 → ошибки полей формы. Ключи бэкенда — путь через точку
- * (`meeting_point.address`), поэтому берём первый сегмент.
+ * `details.fields` из 422 → ошибки полей формы. Сначала ищем полный ключ (координаты),
+ * затем первый сегмент пути (`meeting_point.address`).
  */
 export function apiFieldsToForm(fields: Record<string, string> | undefined): EventFormErrors {
   const errors: EventFormErrors = {};
   for (const [key, message] of Object.entries(fields ?? {})) {
-    const field = API_FIELD_TO_FORM[key.split('.')[0] ?? ''];
+    const field = API_FIELD_TO_FORM[key] ?? API_FIELD_TO_FORM[key.split('.')[0] ?? ''] ?? undefined;
     if (field && !errors[field]) errors[field] = message;
   }
   return errors;

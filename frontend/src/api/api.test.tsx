@@ -3,13 +3,24 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTrip } from '../test/fixtures';
-import { fetchAdminParticipants } from './admin';
+import {
+  createAdminTransfer,
+  fetchAdminBoard,
+  fetchAdminHistory,
+  fetchAdminParticipants,
+  markAdminApplicationDeparted,
+  markAdminTransferDeparted,
+  setAdminTransferMembers,
+} from './admin';
 import { upsertMyApplication } from './applications';
 import { ApiError, NoInitDataError, shouldRetry, toApiError } from './errors';
+import { searchFlights } from './flights';
 import {
+  useCreateAdminTransfer,
   useDeleteTrip,
   useJoin,
   useLocations,
+  useMarkAdminApplicationDeparted,
   useUpdateEvent,
   useUpsertApplication,
 } from './hooks';
@@ -147,6 +158,74 @@ describe('API-функции', () => {
       params: { path: { event_id: EVENT_ID }, query: { status: ['searching', 'solo'] } },
     });
   });
+
+  it('fetchAdminBoard: пустые фильтры не передаются', async () => {
+    api.GET.mockResolvedValue(ok({ counters: {}, trips: [] }));
+    await fetchAdminBoard(EVENT_ID, { trip_status: [], arrival_location_id: undefined });
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/admin/board', {
+      params: { path: { event_id: EVENT_ID }, query: {} },
+    });
+    await fetchAdminBoard(EVENT_ID, {
+      trip_status: ['delayed'],
+      arrival_location_id: 'loc',
+    });
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/admin/board', {
+      params: {
+        path: { event_id: EVENT_ID },
+        query: { trip_status: ['delayed'], arrival_location_id: 'loc' },
+      },
+    });
+  });
+
+  it('searchFlights: номер и дата уходят в query', async () => {
+    api.GET.mockResolvedValue(ok([]));
+    await searchFlights(EVENT_ID, 'SU 1148', '2026-08-22');
+    expect(api.GET).toHaveBeenCalledWith('/flights/search', {
+      params: {
+        query: { event_id: EVENT_ID, number: 'SU 1148', date: '2026-08-22' },
+      },
+    });
+  });
+
+  it('createAdminTransfer / setAdminTransferMembers / отметки отъезда', async () => {
+    api.POST.mockResolvedValue(ok({ id: 't1' }, 201));
+    api.PUT.mockResolvedValue(ok({ id: 't1' }));
+    await createAdminTransfer(EVENT_ID, ['a', 'b']);
+    expect(api.POST).toHaveBeenCalledWith('/events/{event_id}/admin/transfers', {
+      params: { path: { event_id: EVENT_ID } },
+      body: { application_ids: ['a', 'b'] },
+    });
+    await setAdminTransferMembers(EVENT_ID, 't1', ['a']);
+    expect(api.PUT).toHaveBeenCalledWith(
+      '/events/{event_id}/admin/transfers/{transfer_id}/members',
+      {
+        params: { path: { event_id: EVENT_ID, transfer_id: 't1' } },
+        body: { application_ids: ['a'] },
+      },
+    );
+    await markAdminApplicationDeparted(EVENT_ID, 'app');
+    expect(api.POST).toHaveBeenLastCalledWith(
+      '/events/{event_id}/admin/applications/{application_id}/departed',
+      { params: { path: { event_id: EVENT_ID, application_id: 'app' } } },
+    );
+    await markAdminTransferDeparted(EVENT_ID, 't1');
+    expect(api.POST).toHaveBeenLastCalledWith(
+      '/events/{event_id}/admin/transfers/{transfer_id}/departed',
+      { params: { path: { event_id: EVENT_ID, transfer_id: 't1' } } },
+    );
+  });
+
+  it('fetchAdminHistory: limit и before_seq передаются только заданные', async () => {
+    api.GET.mockResolvedValue(ok({ items: [], next_before_seq: null }));
+    await fetchAdminHistory(EVENT_ID);
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/admin/history', {
+      params: { path: { event_id: EVENT_ID }, query: {} },
+    });
+    await fetchAdminHistory(EVENT_ID, { limit: 50, before_seq: 7 });
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/admin/history', {
+      params: { path: { event_id: EVENT_ID }, query: { limit: 50, before_seq: 7 } },
+    });
+  });
 });
 
 describe('хуки', () => {
@@ -239,5 +318,45 @@ describe('хуки', () => {
     expect(api.GET).toHaveBeenCalledWith('/locations', {
       params: { query: { q: 'SV', kind: 'airport' } },
     });
+  });
+
+  it('useCreateAdminTransfer: трансфер в кэш вкладки, инвалидация админки и поездки', async () => {
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const transfer = {
+      id: 't1',
+      event_id: EVENT_ID,
+      status: 'active',
+      passengers_total: 2,
+      baggage_total: 0,
+      members: [],
+      created_at: '2026-08-01T10:00:00+00:00',
+    };
+    api.POST.mockResolvedValue(ok(transfer, 201));
+    const { result } = renderHook(() => useCreateAdminTransfer(EVENT_ID), { wrapper });
+    await act(() => result.current.mutateAsync(['a', 'b']));
+    expect(invalidatedKeys(spy)).toEqual([
+      queryKeys.admin(EVENT_ID),
+      queryKeys.myApplication(EVENT_ID),
+      queryKeys.myTrip(EVENT_ID),
+      queryKeys.myEvents,
+    ]);
+    expect(client.getQueryData(queryKeys.adminTransfers(EVENT_ID))).toEqual([transfer]);
+  });
+
+  it('useMarkAdminApplicationDeparted: инвалидирует админку и поездку', async () => {
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    api.POST.mockResolvedValue(ok(application));
+    const { result } = renderHook(() => useMarkAdminApplicationDeparted(EVENT_ID), {
+      wrapper,
+    });
+    await act(() => result.current.mutateAsync(application.id));
+    expect(invalidatedKeys(spy)).toEqual([
+      queryKeys.admin(EVENT_ID),
+      queryKeys.myApplication(EVENT_ID),
+      queryKeys.myTrip(EVENT_ID),
+      queryKeys.myEvents,
+    ]);
   });
 });

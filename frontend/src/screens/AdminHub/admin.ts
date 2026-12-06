@@ -4,6 +4,7 @@ import type {
   ApplicationStatus,
   Transfer,
   TransferMember,
+  TripStatus,
 } from '../../api/types';
 import { formatOffsetTime } from '../../lib/datetime';
 import { formatFlightNumber } from '../../lib/format';
@@ -63,6 +64,51 @@ export function setTab(params: URLSearchParams, tab: AdminTab): URLSearchParams 
   const result = new URLSearchParams(params);
   if (tab === 'transfers') result.set('tab', 'transfers');
   else result.delete('tab');
+  return result;
+}
+
+// ---------- Табло: фильтры в query-параметрах ----------
+
+/** Статусы рейса в порядке чипов фильтра (и в запросе — для стабильного ключа кэша). */
+export const TRIP_STATUS_FILTERS: readonly { id: TripStatus; label: string }[] = [
+  { id: 'scheduled', label: 'По расписанию' },
+  { id: 'delayed', label: 'Задержаны' },
+  { id: 'departed', label: 'Вылетели' },
+  { id: 'landed', label: 'Прилетели' },
+  { id: 'cancelled', label: 'Отменены' },
+  { id: 'unknown', label: 'Нет данных' },
+];
+
+const TRIP_STATUS_IDS = new Set<string>(TRIP_STATUS_FILTERS.map((s) => s.id));
+
+/** Фильтры рейсов из `?status=…&airport=…`; неизвестные статусы отбрасываем. */
+export function readTripFilters(params: URLSearchParams): {
+  status: TripStatus[];
+  airport?: string;
+} {
+  const selected = new Set(params.getAll('status').filter((s) => TRIP_STATUS_IDS.has(s)));
+  const status = TRIP_STATUS_FILTERS.map((s) => s.id).filter((id) => selected.has(id));
+  const airport = params.get('airport') ?? undefined;
+  return airport ? { status, airport } : { status };
+}
+
+/** Новые параметры с переключённым статусом рейса (остальные параметры сохраняются). */
+export function toggleTripStatus(params: URLSearchParams, status: TripStatus): URLSearchParams {
+  const current = readTripFilters(params).status;
+  const next = current.includes(status)
+    ? current.filter((s) => s !== status)
+    : [...current, status];
+  const result = new URLSearchParams(params);
+  result.delete('status');
+  for (const s of TRIP_STATUS_FILTERS) if (next.includes(s.id)) result.append('status', s.id);
+  return result;
+}
+
+/** Новые параметры с аэропортом прилёта; пустая строка — без фильтра. */
+export function setTripAirport(params: URLSearchParams, locationId: string): URLSearchParams {
+  const result = new URLSearchParams(params);
+  if (locationId) result.set('airport', locationId);
+  else result.delete('airport');
   return result;
 }
 

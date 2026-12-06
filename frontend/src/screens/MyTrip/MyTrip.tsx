@@ -22,7 +22,6 @@ import { Option } from '../../ui/Option/Option';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
-import type { WizardLocationState } from '../ApplicationWizard/ApplicationWizard';
 import { EventErrorScreen } from '../ErrorScreen/EventErrorScreen';
 import { OpenInTelegramScreen } from '../ErrorScreen/ErrorScreen';
 import styles from './MyTrip.module.css';
@@ -31,14 +30,9 @@ import { FellowsSection, MarksSection, MeetSection, TaxiSection } from './sectio
 
 const EYEBROW = 'Ваша поездка';
 
-type Confirm = 'edit' | 'goSolo' | 'cancel' | 'departed';
+type Confirm = 'goSolo' | 'cancel' | 'departed' | 'undoDeparted';
 
 const CONFIRMS: Record<Confirm, { title: string; text: string; confirmLabel: string }> = {
-  edit: {
-    title: 'Изменить данные?',
-    text: 'Вы выйдете из текущей группы попутчиков. После изменения мы поищем заново',
-    confirmLabel: 'Да, изменить',
-  },
   goSolo: {
     title: 'Отменить поиск попутчиков?',
     text: 'Мы не будем искать вам попутчиков.',
@@ -51,8 +45,13 @@ const CONFIRMS: Record<Confirm, { title: string; text: string; confirmLabel: str
   },
   departed: {
     title: 'Отметить отъезд?',
-    text: 'Отметку нельзя отменить — после неё изменить поездку не получится',
+    text: 'После отъезда изменить поездку не получится, если только вы не исправите отметку',
     confirmLabel: 'Да, я уехал',
+  },
+  undoDeparted: {
+    title: 'Исправить отметку?',
+    text: 'Если вы ещё не уехали, вернём вас в поиск попутчиков или в прежний трансфер',
+    confirmLabel: 'Да, я ещё не уехал',
   },
 };
 
@@ -126,14 +125,10 @@ export function MyTrip() {
   if (confirm && app) {
     const texts = CONFIRMS[confirm];
     const onConfirm = {
-      edit: () =>
-        run(goSolo, undefined, () => {
-          const state: WizardLocationState = { seekCompanions: true };
-          void navigate(`${apply}?step=review`, { state });
-        }),
       goSolo: () => run(goSolo, undefined),
       cancel: () => run(cancel, undefined),
       departed: () => run(marks, { departed: true }),
+      undoDeparted: () => run(marks, { departed: false }),
     }[confirm];
     return (
       <ConfirmScreen
@@ -210,8 +205,9 @@ export function MyTrip() {
   const canGoSolo = app.status === 'searching' || app.status === 'assigned';
 
   function editData() {
-    if (app?.status === 'assigned') setConfirm('edit');
-    else void navigate(`${apply}?step=review`);
+    // MVP: назначенную заявку можно менять напрямую — сервер проверит совместимость
+    // с попутчиками и при необходимости вернёт заявку в поиск.
+    void navigate(`${apply}?step=review`);
   }
 
   return (
@@ -220,8 +216,27 @@ export function MyTrip() {
       <div className={styles.content}>
         {adminLink}
         <FlightInfo trip={app.trip} baggageCount={app.baggage_count} />
+        <button
+          type="button"
+          className={styles.link}
+          onClick={() => void refetch()}
+          disabled={isFetching}
+        >
+          Обновить данные
+        </button>
         {departed && (
-          <p className={`${styles.plate} ${styles.success}`}>Вы отметили отъезд. Хорошей дороги!</p>
+          <>
+            <p className={`${styles.plate} ${styles.success}`}>
+              Вы отметили отъезд. Хорошей дороги!
+            </p>
+            <Button
+              variant="secondary"
+              onClick={() => setConfirm('undoDeparted')}
+              disabled={pending}
+            >
+              Я ещё не уехал — исправить отметку
+            </Button>
+          </>
         )}
         <MeetSection event={loadedEvent} />
         <FellowsSection

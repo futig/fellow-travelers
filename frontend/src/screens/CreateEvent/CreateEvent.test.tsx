@@ -39,6 +39,14 @@ describe('CreateEvent', () => {
     renderCreate();
     expect(screen.getByText('Новая группа')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Создать группу' })).toBeInTheDocument();
+    for (const section of [
+      'Основное',
+      'Место сбора и посадки',
+      'Куда едем',
+      'Инструкция и связь',
+    ]) {
+      expect(screen.getByRole('heading', { name: section })).toBeInTheDocument();
+    }
 
     await userEvent.click(submit());
     expect(screen.getByLabelText('Название')).toHaveAccessibleDescription('Укажите название');

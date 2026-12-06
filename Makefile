@@ -1,7 +1,7 @@
 # Разработка fellow-travelers (Linux/macOS). Подробности — README.md, раздел «Разработка».
 #
 #   make dev-setup   — один раз: venv, зависимости, backend/.env, БД, миграции, аэропорты
-#   make dev         — каждый день: БД + свежие тестовые пользователи + бэкенд, воркер и фронт вместе
+#   make dev         — каждый день: БД, миграции, аэропорты, тестовые пользователи, бэкенд, воркер и фронт
 #   make check       — все проверки бэкенда и фронта
 #   make lint / fmt-check / typecheck / test-backend — проверки бэкенда по отдельности (так их вызывает CI)
 
@@ -84,7 +84,7 @@ worker: ## Только воркер фоновых заданий (пересч
 frontend: ## Только фронт: http://localhost:5173 (/api проксируется на :8000)
 	cd $(FRONTEND) && npm run dev
 
-dev: db migrate dev-users ## Бэкенд, воркер и фронт вместе (Ctrl+C останавливает все)
+dev: db migrate seed dev-users ## Бэкенд, воркер и фронт вместе (Ctrl+C останавливает все)
 	@echo "Открой http://localhost:5173 — внизу переключатель тестовых пользователей"
 	@trap 'kill 0' INT TERM EXIT; \
 	  (cd $(BACKEND) && $(BIN)/uvicorn app.main:app --reload) & \

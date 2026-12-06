@@ -12,6 +12,7 @@ import { TransferDetails } from './TransferDetails';
 const api = vi.hoisted(() => ({
   fetchEvent: vi.fn(),
   fetchAdminTransfers: vi.fn(),
+  markAdminTransferDeparted: vi.fn(),
 }));
 
 vi.mock('../../api/events', async (importOriginal) => ({
@@ -21,6 +22,7 @@ vi.mock('../../api/events', async (importOriginal) => ({
 vi.mock('../../api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/admin')>()),
   fetchAdminTransfers: api.fetchAdminTransfers,
+  markAdminTransferDeparted: api.markAdminTransferDeparted,
 }));
 vi.mock('../../lib/links', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/links')>()),
@@ -61,6 +63,7 @@ describe('TransferDetails', () => {
     vi.mocked(openExternal).mockClear();
     api.fetchEvent.mockResolvedValue(makeEvent());
     api.fetchAdminTransfers.mockResolvedValue([SECOND, FIRST]);
+    api.markAdminTransferDeparted.mockResolvedValue({ ...SECOND, status: 'departed' });
   });
 
   it('номер, статус «Собираются», состав с рейсом и отметками, место сбора', async () => {
@@ -105,6 +108,32 @@ describe('TransferDetails', () => {
     const status = await screen.findByRole('region', { name: 'Статус трансфера' });
     expect(status).toHaveTextContent('Уехали');
     expect(screen.getByRole('listitem')).toHaveTextContent('SU 1108 • 12:40 · Уехал');
+  });
+
+  it('«Изменить состав» ведёт в ручной редактор', async () => {
+    renderDetails();
+    await userEvent.click(await screen.findByRole('button', { name: 'Изменить состав' }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      `/events/${EVENT_ID}/admin/transfers/t-2/edit`,
+    );
+  });
+
+  it('«Все уехали» — подтверждение и отметка всего трансфера', async () => {
+    renderDetails();
+    await userEvent.click(await screen.findByRole('button', { name: 'Все уехали' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Отметить отъезд трансфера?' }),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Да, все уехали' }));
+    expect(api.markAdminTransferDeparted).toHaveBeenCalledWith(EVENT_ID, 't-2');
+  });
+
+  it('уехавший трансфер не предлагает менять состав и отмечать отъезд', async () => {
+    api.fetchAdminTransfers.mockResolvedValue([{ ...SECOND, status: 'departed' }]);
+    renderDetails();
+    await screen.findByRole('heading', { name: 'Трансфер 1' });
+    expect(screen.queryByRole('button', { name: 'Изменить состав' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Все уехали' })).not.toBeInTheDocument();
   });
 
   it('общий чат — только для t.me', async () => {

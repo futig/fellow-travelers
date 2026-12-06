@@ -1,4 +1,4 @@
-import { Luggage, Plane, Send, Settings } from 'lucide-react';
+import { History, Luggage, Plane, Send, Settings } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { isUnauthorized } from '../../api/errors';
 import { useEvent, useJoinAsParticipant, useTrips } from '../../api/hooks';
@@ -18,7 +18,7 @@ import styles from './AdminHub.module.css';
 import { ParticipantsTab } from './ParticipantsTab';
 import { TransfersTab } from './TransfersTab';
 
-const TRIPS_HINT = 'Участники выбирают рейс из этого списка';
+const TRIPS_HINT = 'Расписание, статусы и количество людей';
 
 const TABS: readonly Tab<AdminTab>[] = [
   { id: 'participants', label: 'Участники' },
@@ -35,7 +35,7 @@ const panelId = (tab: AdminTab) => `admin-panel-${tab}`;
 export function AdminHub() {
   const eventId = useParams().id ?? '';
   const navigate = useNavigate();
-  useBack('/');
+  const back = useBack('/');
   const [searchParams] = useSearchParams();
   const replaceSearch = useReplaceSearch();
   const tab = readTab(searchParams);
@@ -80,6 +80,7 @@ export function AdminHub() {
         eyebrow="Администратор"
         title={event.title}
         subtitle={formatDateRange(event.starts_on, event.ends_on)}
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         {!event.join_open && (
@@ -109,9 +110,17 @@ export function AdminHub() {
           <li>
             <Option
               leading={<Icon icon={Plane} size={24} />}
-              title="Рейсы группы"
+              title="Рейсы и табло"
               subtitle={tripsSubtitle}
               onClick={go('/admin/trips')}
+            />
+          </li>
+          <li>
+            <Option
+              leading={<Icon icon={History} size={24} />}
+              title="История изменений"
+              subtitle="Кто и когда менял заявки и трансферы"
+              onClick={go('/admin/history')}
             />
           </li>
           <li>
@@ -164,7 +173,11 @@ export function AdminHub() {
               />
             )}
             {tab === 'transfers' && (
-              <TransfersTab eventId={eventId} onOpenTransfer={openTransfer} />
+              <TransfersTab
+                eventId={eventId}
+                onOpenTransfer={openTransfer}
+                onCreate={go('/admin/transfers/new')}
+              />
             )}
           </div>
         </div>

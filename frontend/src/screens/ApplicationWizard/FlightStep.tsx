@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { useTrips } from '../../api/hooks';
+import { isApiErrorCode } from '../../api/errors';
+import { useSearchFlights, useTrips } from '../../api/hooks';
 import type { Trip } from '../../api/types';
 import { formatDayMonth } from '../../lib/datetime';
 import { formatFlightNumber } from '../../lib/format';
@@ -68,6 +69,119 @@ function TripList({ trips, onPick }: { trips: Trip[]; onPick: (trip: Trip) => vo
   );
 }
 
+/** Совпадения поставщика и ручные рейсы группы без дублей, по времени вылета. */
+function mergeFound(provider: Trip[], local: Trip[]): Trip[] {
+  const byId = new Map<string, Trip>();
+  for (const trip of [...provider, ...local]) {
+    if (!byId.has(trip.id)) byId.set(trip.id, trip);
+  }
+  return [...byId.values()].sort(
+    (a, b) => Date.parse(a.scheduled_departure) - Date.parse(b.scheduled_departure),
+  );
+}
+
+interface SearchProps {
+  eventId: string;
+  query: NumberQuery;
+  trips: Trip[];
+  onPick: (trip: Trip) => void;
+  onBack: () => void;
+}
+
+/**
+ * Результаты поиска по номеру и дате (CAP-05, MVP): сначала спрашиваем поставщика,
+ * ручные рейсы организатора показываем даже при недоступном источнике.
+ */
+function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
+  const search = useSearchFlights(eventId, query.number, query.date);
+  const local = findTrips(trips, query.number, query.date);
+  const found = mergeFound(search.data ?? [], local);
+  const providerFailed = search.error !== null;
+  const providerUnavailable = isApiErrorCode(search.error, 'FLIGHT_PROVIDER_UNAVAILABLE');
+  const providerNoticeText = providerUnavailable
+    ? 'Сервис поиска рейсов недоступен. Показываем рейсы, которые внёс организатор.'
+    : (search.error?.message ?? 'Не удалось выполнить поиск у поставщика');
+  const providerNotice = providerFailed && providerNoticeText && (
+    <p className={styles.notice} role="alert">
+      {providerNoticeText}
+    </p>
+  );
+
+  if (search.isPending) {
+    return (
+      <Screen>
+        <WizardHeader step={STEP} title="Ищем рейс" subtitle="Проверяем расписание у поставщика" />
+        <div className={styles.content} aria-busy="true">
+          <Skeleton count={2} />
+        </div>
+      </Screen>
+    );
+  }
+
+  const [first] = found;
+  if (!first) {
+    return (
+      <Screen>
+        <WizardHeader
+          step={STEP}
+          title="Мы не нашли рейсы"
+          subtitle={
+            providerUnavailable
+              ? 'Поиск у поставщика недоступен. Проверьте номер и дату или напишите организатору'
+              : providerFailed
+                ? 'Не удалось выполнить поиск. Проверьте номер и дату или напишите организатору'
+                : 'Проверьте номер рейса и дату. Если рейса нет в списке — напишите организатору'
+          }
+        />
+        <div className={styles.footer}>
+          <Button icon={<Icon icon={ArrowLeft} />} onClick={onBack}>
+            Назад
+          </Button>
+        </div>
+      </Screen>
+    );
+  }
+
+  if (found.length === 1) {
+    return (
+      <Screen>
+        <WizardHeader step={STEP} title="Это ваш рейс?" />
+        <div className={styles.content}>
+          {providerNotice}
+          <FlightInfo trip={first} />
+        </div>
+        <div className={styles.footer}>
+          <Button onClick={() => onPick(first)}>Да</Button>
+          <Button variant="secondary" onClick={onBack}>
+            Нет
+          </Button>
+        </div>
+      </Screen>
+    );
+  }
+
+  const number = formatFlightNumber(normalizeFlightNumber(query.number));
+  const date = formatDayMonth(first.scheduled_departure, first.departure_location.timezone);
+  return (
+    <Screen>
+      <WizardHeader step={STEP} title="Выберите рейс" subtitle={`${number} · ${date}`} />
+      <div className={styles.content}>
+        {providerNotice}
+        <ul className={styles.list}>
+          {found.map((trip) => (
+            <li key={trip.id} className={styles.flightCard}>
+              <FlightInfo trip={trip} />
+              <Button variant="secondary" onClick={() => onPick(trip)}>
+                Выбрать рейс {formatFlightNumber(trip.number)}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Screen>
+  );
+}
+
 /** Шаг 2 «Рейс»: выбор из рейсов группы — по городу вылета или по номеру и дате. */
 export function FlightStep({
   eventId,
@@ -101,29 +215,10 @@ export function FlightStep({
     </p>
   );
 
-  if (trips.length === 0) {
-    return (
-      <Screen>
-        <WizardHeader step={STEP} title={FROM_TITLE} />
-        <div className={styles.content}>
-          {noticeLine}
-          <EmptyState
-            title="Организатор ещё не добавил рейсы"
-            text="Попробуйте позже или напишите организатору группы"
-          />
-        </div>
-        <div className={styles.footer}>
-          <Button onClick={() => void refetch()} disabled={isFetching}>
-            Обновить
-          </Button>
-        </div>
-      </Screen>
-    );
-  }
-
   switch (view.name) {
     case 'cities': {
       const arrivals = arrivalCities(trips);
+      const cities = departureCities(trips);
       const subtitle =
         arrivals.length === 1
           ? `Выберите город, из которого летите рейсом в ${arrivals[0]}`
@@ -137,12 +232,23 @@ export function FlightStep({
               <li>
                 <Option title="Найти по номеру рейса" onClick={() => onOpen({ name: 'number' })} />
               </li>
-              {departureCities(trips).map((city) => (
+              {cities.map((city) => (
                 <li key={city}>
                   <Option title={city} onClick={() => onOpen({ name: 'city', city })} />
                 </li>
               ))}
             </ul>
+            {cities.length === 0 && (
+              <>
+                <EmptyState
+                  title="Организатор ещё не добавил рейсы"
+                  text="Можно найти рейс по номеру и дате или написать организатору"
+                />
+                <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
+                  Обновить
+                </Button>
+              </>
+            )}
           </div>
         </Screen>
       );
@@ -199,51 +305,15 @@ export function FlightStep({
       );
     }
 
-    case 'search': {
-      const found = findTrips(trips, query.number, query.date);
-      const [first] = found;
-      if (!first) {
-        return (
-          <Screen>
-            <WizardHeader
-              step={STEP}
-              title="Мы не нашли рейсы"
-              subtitle="Проверьте номер рейса и дату. Если рейса нет в списке — напишите организатору"
-            />
-            <div className={styles.footer}>
-              <Button icon={<Icon icon={ArrowLeft} />} onClick={onBack}>
-                Назад
-              </Button>
-            </div>
-          </Screen>
-        );
-      }
-      if (found.length === 1) {
-        return (
-          <Screen>
-            <WizardHeader step={STEP} title="Это ваш рейс?" />
-            <div className={styles.content}>
-              <FlightInfo trip={first} />
-            </div>
-            <div className={styles.footer}>
-              <Button onClick={() => onPick(first)}>Да</Button>
-              <Button variant="secondary" onClick={onBack}>
-                Нет
-              </Button>
-            </div>
-          </Screen>
-        );
-      }
-      const number = formatFlightNumber(normalizeFlightNumber(query.number));
-      const date = formatDayMonth(first.scheduled_departure, first.departure_location.timezone);
+    case 'search':
       return (
-        <Screen>
-          <WizardHeader step={STEP} title="Выберите рейс" subtitle={`${number} · ${date}`} />
-          <div className={styles.content}>
-            <TripList trips={found} onPick={onPick} />
-          </div>
-        </Screen>
+        <FlightSearch
+          eventId={eventId}
+          query={query}
+          trips={trips}
+          onPick={onPick}
+          onBack={onBack}
+        />
       );
-    }
   }
 }

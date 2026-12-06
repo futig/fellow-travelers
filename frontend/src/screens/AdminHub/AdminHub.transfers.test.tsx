@@ -130,11 +130,17 @@ describe('AdminHub — вкладка «Трансферы»', () => {
     );
   });
 
-  it('пусто — «Трансферов пока нет»', async () => {
+  it('пусто — «Трансферов пока нет» и ручной сбор', async () => {
     api.fetchAdminTransfers.mockResolvedValue([]);
     renderHub();
     expect(await screen.findByText('Трансферов пока нет')).toBeInTheDocument();
-    expect(screen.getByText('Они появятся, когда сервис подберёт попутчиков')).toBeInTheDocument();
+    expect(
+      screen.getByText('Сервис соберёт их автоматически, а можно собрать вручную'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Собрать трансфер/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      `/events/${EVENT_ID}/admin/transfers/new`,
+    );
   });
 
   it('ошибка — карточка с повтором внутри вкладки', async () => {

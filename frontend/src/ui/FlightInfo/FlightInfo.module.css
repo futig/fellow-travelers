@@ -7,6 +7,12 @@
   background: var(--shape-base);
 }
 
+.bare {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .head {
   display: flex;
   align-items: flex-start;

@@ -88,6 +88,21 @@ export function formatDayMonth(iso: string, timeZone: string): string {
   return `${Number(p.day)} ${MONTHS_GENITIVE[Number(p.month) - 1] ?? ''}`;
 }
 
+/** «22 августа, 12:05» — дата и время момента в поясе `timeZone`. */
+export function formatDayMonthTime(iso: string, timeZone: string): string {
+  return `${formatDayMonth(iso, timeZone)}, ${formatTime(iso, timeZone)}`;
+}
+
+const LOCAL_DATE_TIME = new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+});
+
+/** Момент в часовом поясе устройства — для журналов изменений. */
+export function formatLocalDateTime(iso: string): string {
+  return LOCAL_DATE_TIME.format(new Date(iso));
+}
+
 /** Дата момента в поясе `timeZone` как `YYYY-MM-DD` (значение `<input type="date">`). */
 export function isoDateInZone(iso: string, timeZone: string): string {
   const p = partsInZone(iso, timeZone);

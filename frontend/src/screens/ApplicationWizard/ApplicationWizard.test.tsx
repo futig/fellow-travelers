@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   fetchEventTrips: vi.fn(),
   fetchMyApplication: vi.fn(),
   upsertMyApplication: vi.fn(),
+  searchFlights: vi.fn(),
 }));
 /** Обработчик BackButton Telegram, который зарегистрировал экран. */
 const backButton = vi.hoisted(() => ({ handler: null as null | (() => void) }));
@@ -26,6 +27,10 @@ vi.mock('../../api/me', async (importOriginal) => ({
 vi.mock('../../api/trips', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/trips')>()),
   fetchEventTrips: api.fetchEventTrips,
+}));
+vi.mock('../../api/flights', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/flights')>()),
+  searchFlights: api.searchFlights,
 }));
 vi.mock('../../api/applications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/applications')>()),
@@ -135,6 +140,7 @@ describe('ApplicationWizard', () => {
     backButton.handler = null;
     api.fetchMe.mockReset().mockResolvedValue(me);
     api.fetchEventTrips.mockReset().mockResolvedValue([su1148, su1150, u6night]);
+    api.searchFlights.mockReset().mockResolvedValue([]);
     api.fetchMyApplication
       .mockReset()
       .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Заявка не найдена'));
@@ -276,8 +282,40 @@ describe('ApplicationWizard', () => {
       renderWizard();
       await search('SU1148', '2026-08-22');
       expect(await heading('Выберите рейс')).toBeInTheDocument();
-      expect(screen.getByText('SU 1148 · 22 августа', { selector: 'p' })).toBeInTheDocument();
-      expect(screen.getAllByRole('button', { name: /SU 1148/ })).toHaveLength(2);
+      expect(screen.getAllByRole('region', { name: /Рейс SU 1148/ })).toHaveLength(2);
+      expect(screen.getAllByRole('button', { name: /Выбрать рейс SU 1148/ })).toHaveLength(2);
+    });
+
+    it('поставщик нашёл рейс — показываем его и вызываем поиск', async () => {
+      const providerTrip = makeTrip({
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        number: 'SU1234',
+        source: 'provider',
+        status: 'delayed',
+      });
+      api.searchFlights.mockResolvedValue([providerTrip]);
+      renderWizard();
+      await search('SU1234', '2026-08-22');
+      expect(api.searchFlights).toHaveBeenCalledWith(EVENT_ID, 'SU1234', '2026-08-22');
+      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
+      expect(screen.getByText('● Задержан')).toBeInTheDocument();
+      expect(screen.getByText(/Данные поставщика/)).toBeInTheDocument();
+    });
+
+    it('поставщик недоступен — ручные рейсы организатора остаются', async () => {
+      api.searchFlights.mockRejectedValue(
+        new ApiError(503, 'FLIGHT_PROVIDER_UNAVAILABLE', 'Поиск недоступен'),
+      );
+      renderWizard();
+      await search('SU1148', '2026-08-22');
+      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Сервис поиска рейсов недоступен. Показываем рейсы, которые внёс организатор.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Рейс SU 1148' })).toBeInTheDocument();
     });
   });
 
@@ -493,17 +531,36 @@ describe('ApplicationWizard', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent(GROUP);
   });
 
-  it('рейсов нет → пустое состояние и «Обновить»', async () => {
+  it('рейсов нет → можно искать по номеру; «Обновить» подтягивает список', async () => {
     api.fetchEventTrips.mockResolvedValue([]);
     renderWizard();
     await profileNext();
     expect(await screen.findByText('Организатор ещё не добавил рейсы')).toBeInTheDocument();
     expect(
-      screen.getByText('Попробуйте позже или напишите организатору группы'),
+      screen.getByText('Можно найти рейс по номеру и дате или написать организатору'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Найти по номеру рейса/ })).toBeInTheDocument();
     api.fetchEventTrips.mockResolvedValue([su1148]);
     await click('Обновить');
     expect(await screen.findByRole('button', { name: 'Москва' })).toBeInTheDocument();
+  });
+
+  it('рейсов нет — поиск по номеру у поставщика всё равно доступен', async () => {
+    api.fetchEventTrips.mockResolvedValue([]);
+    const providerTrip = makeTrip({
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      number: 'SU1234',
+      source: 'provider',
+    });
+    api.searchFlights.mockResolvedValue([providerTrip]);
+    renderWizard();
+    await profileNext();
+    await click(/Найти по номеру рейса/);
+    await userEvent.type(screen.getByLabelText('Номер рейса'), 'SU1234');
+    await userEvent.type(screen.getByLabelText('Дата'), '2026-08-22');
+    await click(/Далее/);
+    expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
   });
 
   describe('ошибки отправки', () => {

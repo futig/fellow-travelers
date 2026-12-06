@@ -5,6 +5,13 @@
   padding-top: 32px;
 }
 
+.hint {
+  padding-top: 12px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-soft);
+}
+
 .error {
   font-size: 14px;
   line-height: 20px;
