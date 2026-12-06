@@ -2,8 +2,8 @@ import { Send } from 'lucide-react';
 import { useId } from 'react';
 import type { ParticipantsFilters } from '../../api/admin';
 import { useAdminParticipants, useAdminTransfers } from '../../api/hooks';
-import type { ApplicationStatus, Counters, Trip } from '../../api/types';
-import { formatDayMonth, plural } from '../../lib/datetime';
+import type { ApplicationStatus, Trip } from '../../api/types';
+import { formatDayMonth } from '../../lib/datetime';
 import { formatFlightNumber } from '../../lib/format';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
@@ -11,37 +11,9 @@ import { Icon } from '../../ui/Icon/Icon';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { sortParticipants, STATUS_FILTERS, transferNumbers } from './admin';
 import styles from './AdminTabs.module.css';
+import { CountersCard } from './CountersCard';
 import { ParticipantCard } from './ParticipantCard';
 import { TabError } from './TabError';
-
-const PEOPLE = ['человек', 'человека', 'человек'] as const;
-
-const COUNTER_LABELS: readonly { key: Exclude<keyof Counters, 'expected'>; label: string }[] = [
-  { key: 'searching', label: 'Ищут' },
-  { key: 'assigned', label: 'В трансферах' },
-  { key: 'solo', label: 'Едут сами' },
-  { key: 'at_meeting_point', label: 'На месте' },
-  { key: 'departed', label: 'Уехали' },
-];
-
-function CountersCard({ counters }: { counters: Counters }) {
-  return (
-    <section className={styles.card} aria-label="Сводка">
-      <p className={styles.expected}>
-        Ожидается {counters.expected} {plural(counters.expected, PEOPLE)}
-      </p>
-      <dl className={styles.counters}>
-        {COUNTER_LABELS.map(({ key, label }) => (
-          <div key={key} className={styles.counter}>
-            <dt className={styles.counterLabel}>{label}</dt>
-            <dd className={styles.counterValue}>{counters[key]}</dd>
-          </div>
-        ))}
-      </dl>
-      <p className={styles.muted}>Считаем людей вместе со спутниками; отменённые не входят</p>
-    </section>
-  );
-}
 
 /** Подпись рейса в фильтре: «SU 1148 · 22 августа». */
 function tripLabel(trip: Trip): string {
@@ -169,6 +141,7 @@ export function ParticipantsTab({
           {participants.map((p) => (
             <li key={p.contact.user_id}>
               <ParticipantCard
+                eventId={eventId}
                 participant={p}
                 transferNumber={
                   p.application?.transfer_id ? numbers.get(p.application.transfer_id) : undefined

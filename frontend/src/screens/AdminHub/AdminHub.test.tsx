@@ -77,6 +77,8 @@ describe('AdminHub', () => {
   it.each([
     ['Приглашение', '/admin/invite'],
     ['Рейсы группы', '/admin/trips'],
+    ['Табло рейсов', '/admin/board'],
+    ['История изменений', '/admin/history'],
     ['Настройки группы', '/admin/settings'],
   ])('«%s» → %s', async (title, path) => {
     api.fetchEvent.mockResolvedValue(makeEvent());

@@ -1,7 +1,8 @@
-import { CarTaxiFront } from 'lucide-react';
+import { CarTaxiFront, Plus } from 'lucide-react';
 import { useAdminTransfers } from '../../api/hooks';
 import type { Transfer } from '../../api/types';
 import { plural } from '../../lib/datetime';
+import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
 import { Icon } from '../../ui/Icon/Icon';
 import { Option } from '../../ui/Option/Option';
@@ -51,10 +52,11 @@ function TransferCard({
 interface Props {
   eventId: string;
   onOpenTransfer: (transferId: string) => void;
+  onCreate: () => void;
 }
 
-/** Вкладка «Трансферы»: число трансферов и людей, карточки со статусом сбора. */
-export function TransfersTab({ eventId, onOpenTransfer }: Props) {
+/** Вкладка «Трансферы»: число трансферов и людей, карточки со статусом сбора, ручной сбор. */
+export function TransfersTab({ eventId, onOpenTransfer, onCreate }: Props) {
   const { data, error, isPending, refetch } = useAdminTransfers(eventId);
 
   if (isPending) {
@@ -77,8 +79,11 @@ export function TransfersTab({ eventId, onOpenTransfer }: Props) {
       <div className={styles.tab}>
         <EmptyState
           title="Трансферов пока нет"
-          text="Они появятся, когда сервис подберёт попутчиков"
+          text="Сервис соберёт их автоматически, а можно собрать вручную"
         />
+        <Button icon={<Icon icon={Plus} />} onClick={onCreate}>
+          Собрать трансфер
+        </Button>
       </div>
     );
   }
@@ -102,6 +107,9 @@ export function TransfersTab({ eventId, onOpenTransfer }: Props) {
           </li>
         ))}
       </ul>
+      <Button variant="secondary" icon={<Icon icon={Plus} />} onClick={onCreate}>
+        Собрать трансфер
+      </Button>
     </div>
   );
 }

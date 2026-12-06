@@ -1,10 +1,12 @@
 import { ArrowRight, MessageCircle } from 'lucide-react';
-import { useParams } from 'react-router';
-import { useAdminTransfers, useEvent } from '../../api/hooks';
+import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { useAdminTransfers, useEvent, useMarkAdminTransferDeparted } from '../../api/hooks';
 import type { Event, Transfer } from '../../api/types';
 import { isTelegramChatUrl, openExternal } from '../../lib/links';
 import { useBack, useReplace } from '../../lib/useBack';
 import { Button } from '../../ui/Button/Button';
+import { ConfirmScreen } from '../../ui/ConfirmScreen/ConfirmScreen';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
 import { FellowList } from '../../ui/FellowList/FellowList';
 import { Icon } from '../../ui/Icon/Icon';
@@ -35,9 +37,17 @@ const STATE: Record<TransferState, { title: string; text: string; tone: string |
   },
 };
 
-function TransferBody({ event, transfer }: { event: Event; transfer: Transfer }) {
+interface TransferBodyProps {
+  event: Event;
+  transfer: Transfer;
+  onEdit: () => void;
+  onDepart: () => void;
+}
+
+function TransferBody({ event, transfer, onEdit, onDepart }: TransferBodyProps) {
   const state = STATE[transferState(transfer)];
   const chatUrl = event.chat_url;
+  const active = transfer.status === 'active';
   return (
     <div className={styles.content}>
       <section className={styles.card} aria-label="Статус трансфера">
@@ -85,6 +95,16 @@ function TransferBody({ event, transfer }: { event: Event; transfer: Transfer })
           </Button>
         )}
       </section>
+      {active && (
+        <div className={styles.actions}>
+          <Button variant="secondary" onClick={onEdit}>
+            Изменить состав
+          </Button>
+          <Button variant="dark" onClick={onDepart}>
+            Все уехали
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -97,10 +117,13 @@ export function TransferDetails() {
   const listPath = `/events/${eventId}/admin?tab=transfers`;
   const back = useBack(listPath);
   const replace = useReplace();
+  const navigate = useNavigate();
   const event = useEvent(eventId);
   const isAdmin = event.data?.is_admin === true;
   // Список трансферов — из кэша вкладки или запросом; не админу не запрашиваем.
   const transfers = useAdminTransfers(eventId, { enabled: isAdmin });
+  const markDeparted = useMarkAdminTransferDeparted(eventId);
+  const [confirmDeparted, setConfirmDeparted] = useState(false);
 
   if (event.isPending || (isAdmin && transfers.isPending)) {
     return (
@@ -135,6 +158,26 @@ export function TransferDetails() {
   const list = transfers.data ?? [];
   const transfer = list.find((t) => t.id === transferId);
   const number = transfer ? transferNumbers(list).get(transfer.id) : undefined;
+
+  if (confirmDeparted && transfer) {
+    return (
+      <ConfirmScreen
+        title="Отметить отъезд трансфера?"
+        text="Все участники получат отметку «Уехал». Изменить состав после этого нельзя"
+        confirmLabel="Да, все уехали"
+        pending={markDeparted.isPending}
+        error={markDeparted.error?.message}
+        onCancel={() => {
+          markDeparted.reset();
+          setConfirmDeparted(false);
+        }}
+        onConfirm={() =>
+          markDeparted.mutate(transfer.id, { onSuccess: () => setConfirmDeparted(false) })
+        }
+      />
+    );
+  }
+
   return (
     <Screen>
       <ScreenHeader
@@ -143,7 +186,12 @@ export function TransferDetails() {
         title={number ? `Трансфер ${number}` : 'Трансфер'}
       />
       {transfer ? (
-        <TransferBody event={event.data} transfer={transfer} />
+        <TransferBody
+          event={event.data}
+          transfer={transfer}
+          onEdit={() => void navigate(`/events/${eventId}/admin/transfers/${transfer.id}/edit`)}
+          onDepart={() => setConfirmDeparted(true)}
+        />
       ) : (
         <div className={styles.content}>
           <EmptyState

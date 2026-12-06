@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   fetchEventInvite: vi.fn(),
   fetchAdminParticipants: vi.fn(),
   fetchAdminTransfers: vi.fn(),
+  markAdminApplicationDeparted: vi.fn(),
 }));
 
 vi.mock('../../api/events', async (importOriginal) => ({
@@ -33,6 +34,7 @@ vi.mock('../../api/admin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/admin')>()),
   fetchAdminParticipants: api.fetchAdminParticipants,
   fetchAdminTransfers: api.fetchAdminTransfers,
+  markAdminApplicationDeparted: api.markAdminApplicationDeparted,
 }));
 vi.mock('../../lib/links', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../lib/links')>()),
@@ -75,6 +77,9 @@ describe('AdminHub — вкладка «Участники»', () => {
     api.fetchEventTrips.mockResolvedValue([makeTrip(), TRIP_2]);
     api.fetchAdminTransfers.mockResolvedValue([NEW_TRANSFER, OLD_TRANSFER]);
     api.fetchAdminParticipants.mockResolvedValue({ counters: COUNTERS, participants: [] });
+    api.markAdminApplicationDeparted.mockResolvedValue(
+      makeApplication({ departed_at: '2026-08-22T13:00:00+03:00' }),
+    );
   });
 
   it('по умолчанию открыта вкладка «Участники»', async () => {
@@ -262,6 +267,29 @@ describe('AdminHub — вкладка «Участники»', () => {
     renderHub();
     const card = await screen.findByRole('article', { name: 'Луна Сокол' });
     expect(within(card).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('админ отмечает отъезд заявки через подтверждение', async () => {
+    api.fetchAdminParticipants.mockResolvedValue({
+      counters: COUNTERS,
+      participants: [participant()],
+    });
+    renderHub();
+    const card = await screen.findByRole('article', { name: 'Луна Сокол' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Отметить отъезд' }));
+    expect(within(card).getByText('Отметить отъезд?')).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole('button', { name: 'Да, уехал' }));
+    expect(api.markAdminApplicationDeparted).toHaveBeenCalledWith(EVENT_ID, makeApplication().id);
+  });
+
+  it('у отменённой заявки отъезд отметить нельзя', async () => {
+    api.fetchAdminParticipants.mockResolvedValue({
+      counters: COUNTERS,
+      participants: [participant({ application: makeApplication({ status: 'cancelled' }) })],
+    });
+    renderHub();
+    const card = await screen.findByRole('article', { name: 'Луна Сокол' });
+    expect(within(card).queryByRole('button', { name: 'Отметить отъезд' })).not.toBeInTheDocument();
   });
 
   it('сортировка: по прилёту, без заявки — в конце', async () => {

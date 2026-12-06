@@ -234,6 +234,34 @@
   cursor: pointer;
 }
 
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 12px;
+  border-radius: var(--radius-m);
+  background: var(--surface-low);
+}
+
+.confirmActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.danger {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--shape-base);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-error);
+  cursor: pointer;
+}
+
 .error {
   font-size: 14px;
   line-height: 20px;

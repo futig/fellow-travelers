@@ -1,4 +1,4 @@
-import { Luggage, Plane, Send, Settings } from 'lucide-react';
+import { History, Luggage, Plane, Send, Settings, Table2 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { isUnauthorized } from '../../api/errors';
 import { useEvent, useJoinAsParticipant, useTrips } from '../../api/hooks';
@@ -116,6 +116,22 @@ export function AdminHub() {
           </li>
           <li>
             <Option
+              leading={<Icon icon={Table2} size={24} />}
+              title="Табло рейсов"
+              subtitle="Статусы, время прибытия и люди"
+              onClick={go('/admin/board')}
+            />
+          </li>
+          <li>
+            <Option
+              leading={<Icon icon={History} size={24} />}
+              title="История изменений"
+              subtitle="Кто и когда менял заявки и трансферы"
+              onClick={go('/admin/history')}
+            />
+          </li>
+          <li>
+            <Option
               leading={<Icon icon={Settings} size={24} />}
               title="Настройки группы"
               subtitle="Точки, инструкция, вступление"
@@ -164,7 +180,11 @@ export function AdminHub() {
               />
             )}
             {tab === 'transfers' && (
-              <TransfersTab eventId={eventId} onOpenTransfer={openTransfer} />
+              <TransfersTab
+                eventId={eventId}
+                onOpenTransfer={openTransfer}
+                onCreate={go('/admin/transfers/new')}
+              />
             )}
           </div>
         </div>
