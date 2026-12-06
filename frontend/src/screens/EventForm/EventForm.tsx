@@ -31,18 +31,10 @@ interface Props {
 }
 
 /** Смысловой блок формы: заголовок и поля, чтобы длинная форма не пугала. */
-function FormGroup({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
+function FormGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className={styles.group} aria-label={title}>
-      <SectionHeader title={title} description={description} />
+      <SectionHeader title={title} />
       <div className={styles.groupFields}>{children}</div>
     </section>
   );
@@ -103,7 +95,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
   return (
     <Form onSubmit={submit} aria-busy={pending}>
       <FormFields>
-        <FormGroup title="Основное" description="Название и даты поездки">
+        <FormGroup title="Основное">
           <TextInput
             label="Название"
             value={values.title}
@@ -134,10 +126,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
           </div>
         </FormGroup>
 
-        <FormGroup
-          title="Место сбора и посадки"
-          description="Где участники встречаются и откуда поедет такси"
-        >
+        <FormGroup title="Место сбора и посадки">
           <TextInput
             label="Место сбора"
             multiline
@@ -188,7 +177,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
           )}
         </FormGroup>
 
-        <FormGroup title="Куда едем" description="Конечная точка маршрута">
+        <FormGroup title="Куда едем">
           <TextInput
             label="Адрес назначения"
             multiline
@@ -210,10 +199,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
           />
         </FormGroup>
 
-        <FormGroup
-          title="Инструкция и связь"
-          description="Что делать на месте и где общаться участникам"
-        >
+        <FormGroup title="Инструкция и связь">
           <TextInput
             label="Инструкция для участников"
             multiline
