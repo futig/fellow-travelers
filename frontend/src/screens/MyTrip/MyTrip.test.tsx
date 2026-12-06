@@ -121,8 +121,10 @@ describe('MyTrip', () => {
       renderMyTrip(makeMyTrip());
       expect(await title('До вылета 2 дня')).toBeInTheDocument();
       expect(screen.getByText('Ваша поездка')).toBeInTheDocument();
+      expect(screen.getByText('Слёт в Геленджике')).toBeInTheDocument();
       expect(screen.getByText('22 августа · 2 чемодана')).toBeInTheDocument();
       expect(screen.getByText('Ждём у стойки информации')).toBeInTheDocument();
+      expect(screen.getByText('Куда едем: Геленджик, ул. Курортная, 1')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Я на месте/ })).not.toBeInTheDocument();
       expect(screen.queryByText('Заказ такси')).not.toBeInTheDocument();
     });
