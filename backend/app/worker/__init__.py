@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 
 from aiogram import Bot
+from aiogram.utils.token import TokenValidationError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.bot.sender import build_bot
@@ -98,9 +99,15 @@ async def run(
     Сбой скана хранения изолирован на WARNING и не мешает ни остальным этапам этого тика
     (очереди к нему уже обработаны), ни следующему тику: ERROR при недоступности БД и так
     пишет сам цикл, дублировать его на каждом часовом скане незачем.
+
+    Невалидный `BOT_TOKEN` — ошибка конфигурации, а не сбой БД: воркер один раз пишет
+    WARNING, отключает рассылку уведомлений до перезапуска и продолжает задания, опрос
+    рейсов и удаление по правилу хранения. Иначе на каждом двухсекундном тике был бы
+    ERROR с traceback, а уведомления всё равно не доставились бы.
     """
     session_factory = get_session_factory()
     bot = notify_bot
+    notifications_disabled = False
     provider = flight_provider_factory()
     next_flights_scan = time.monotonic()
     next_retention_scan = time.monotonic()
@@ -110,7 +117,15 @@ async def run(
             metrics.worker_last_poll_timestamp_seconds.set(time.time())
             while not stop.is_set() and await process_next(session_factory) is not None:
                 pass
-            bot = await _drain_notifications(session_factory, stop, bot)
+            if not notifications_disabled:
+                try:
+                    bot = await _drain_notifications(session_factory, stop, bot)
+                except TokenValidationError:
+                    notifications_disabled = True
+                    logger.warning(
+                        "BOT_TOKEN не соответствует формату Telegram: рассылка уведомлений "
+                        "отключена до перезапуска воркера"
+                    )
             if provider is not None and time.monotonic() >= next_flights_scan:
                 # пауза выставляется до скана: упавший (БД недоступна) повторится на следующем
                 # тике цикла, как и остальной цикл, а не на каждом тике полминутной паузы
