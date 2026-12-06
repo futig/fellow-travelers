@@ -39,11 +39,12 @@ describe('Trips', () => {
     api.fetchEventTrips.mockResolvedValue([late, early]);
     renderTrips();
 
-    const items = await screen.findAllByRole('button', { name: /SU 1150|S7 1024/ });
-    expect(items.map((b) => b.textContent)).toEqual([
-      expect.stringContaining('S7 1024 · 22 августа'),
-      expect.stringContaining('SU 1150 · 23 августа'),
-    ]);
+    expect(
+      (await screen.findAllByRole('region', { name: /Рейс/ })).map((r) =>
+        r.getAttribute('aria-label'),
+      ),
+    ).toEqual(['Рейс S7 1024', 'Рейс SU 1150']);
+    const items = screen.getAllByRole('button', { name: 'Изменить рейс' });
     await userEvent.click(items[1]!);
     expect(screen.getByTestId('location')).toHaveTextContent(`${BASE}/late`);
   });

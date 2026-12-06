@@ -76,10 +76,10 @@ export interface paths {
         head?: never;
         /**
          * Изменить настройки группы (только админ)
-         * @description Все поля необязательны. pre-MVP: правка любых полей без пересчёта трансферов.
+         * @description Все поля необязательны. Правка любых полей без пересчёта трансферов.
          *     Итоговая пара дат (с учётом текущих значений): ends_on < starts_on → 422 VALIDATION_ERROR, details.fields.ends_on.
-         *     MVP: изменение точек при назначенных трансферах — по правилам из «Требует уточнения / Изменения»,
-         *     `join_open=false` закрывает вступление.
+         *     Изменение точек не пересчитывает собранные трансферы: составы остаются, участники получают
+         *     уведомление в боте. `join_open=false` закрывает вступление.
          */
         patch: operations["updateEvent"];
         trace?: never;
@@ -245,9 +245,9 @@ export interface paths {
          *     (вторая заявка не создаётся). Заявка в статусе `cancelled` при PUT возвращается в `searching`.
          *     Поле `seek_companions` задаёт статус явно: `false` → `solo` без подбора (так можно сразу
          *     создать заявку «еду самостоятельно»), `true` → `searching` с подбором.
-         *     pre-MVP: при статусе `assigned` → 409 APPLICATION_LOCKED (независимо от `seek_companions`).
-         *     MVP: изменение назначенной заявки — проверка совместимости, при несовместимости заявка выходит
-         *     из трансфера и снова ищет попутчиков.
+         *     Изменение назначенной заявки (`assigned`): если новые данные совместимы с попутчиками,
+         *     заявка остаётся в трансфере; иначе выходит из него и снова ищет попутчиков.
+         *     `seek_companions=false` на назначенной заявке — выход из трансфера в `solo`.
          *     После «Уехал» → 409 ALREADY_DEPARTED.
          */
         put: operations["upsertMyApplication"];
@@ -328,8 +328,10 @@ export interface paths {
         /**
          * Отметки «Я на месте» / «Уехал» (CAP-08). Отметка автора относится и к спутнику
          * @description Передаются только меняемые поля.
-         *     pre-MVP: `departed=true` необратимо — `departed=false` после отъезда → 409 ALREADY_DEPARTED.
-         *     MVP: исправление ошибочного «Уехал» по согласованному правилу.
+         *     `departed=true` отмечает отъезд; повтор идемпотентен.
+         *     `departed=false` после отъезда — исправление ошибочной отметки: заявка возвращается
+         *     в свой трансфер, пока он активен и состав совместим, иначе снова ищет попутчиков;
+         *     уехавший трансфер не восстанавливается, «еду самостоятельно» остаётся самостоятельным.
          *     Отметка «Уехал» на заявке в трансфере не отмечает остальных попутчиков.
          */
         put: operations["setMyMarks"];
@@ -434,7 +436,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Админ отмечает отъезд заявки */
+        /**
+         * Админ отмечает отъезд заявки
+         * @description Повтор идемпотентен; заявка в статусе `cancelled` → 409 APPLICATION_LOCKED.
+         */
         post: operations["adminMarkApplicationDeparted"];
         delete?: never;
         options?: never;
@@ -847,7 +852,7 @@ export interface components {
                 to: components["schemas"]["Point"];
                 /**
                  * Format: uri
-                 * @description MVP; null на pre-MVP или если у точек нет координат
+                 * @description null, если у точек нет координат или ссылка такси не настроена на сервере
                  */
                 yandex_go_url: string | null;
             };
@@ -882,7 +887,7 @@ export interface components {
         /** @enum {string} */
         HistoryAction: "application_submitted" | "application_updated" | "status_changed" | "marks_changed" | "transfer_created" | "transfer_joined" | "transfer_left" | "transfer_dissolved" | "transfer_departed" | "trip_updated";
         /** @enum {string} */
-        HistoryReason: "go_solo" | "cancel" | "resume_search" | "auto_match" | "auto_fill" | "incompatible_after_change" | "member_left" | "all_departed" | "admin_edit";
+        HistoryReason: "go_solo" | "cancel" | "resume_search" | "auto_match" | "auto_fill" | "incompatible_after_change" | "member_left" | "all_departed" | "admin_edit" | "provider_update";
         /**
          * @description participant — сам участник, admin — создатель группы, system — сервис (подбор, пересчёт)
          * @enum {string}
@@ -1377,6 +1382,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -1589,6 +1595,8 @@ export interface operations {
                 /** @description Фильтр по статусу заявки (можно несколько) */
                 status?: components["schemas"]["ApplicationStatus"][];
                 trip_id?: string;
+                /** @description Фильтр по аэропорту прибытия рейса участника; участники без рейса исключаются */
+                arrival_location_id?: string;
             };
             header?: never;
             path: {
@@ -1726,6 +1734,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
         };
     };
@@ -1790,6 +1799,8 @@ export interface operations {
         parameters: {
             query?: {
                 trip_status?: components["schemas"]["TripStatus"][];
+                /** @description Фильтр рейсов табло по аэропорту прибытия */
+                arrival_location_id?: string;
             };
             header?: never;
             path: {

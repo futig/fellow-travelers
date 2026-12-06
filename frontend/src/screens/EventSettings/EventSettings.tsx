@@ -75,6 +75,10 @@ export function EventSettings() {
           else save.mutate(body, { onSuccess: back });
         }}
       />
+      <p className={styles.hint}>
+        Изменения точек не пересчитывают уже собранные трансферы — участники получат уведомление в
+        боте
+      </p>
       <section className={styles.join}>
         <SectionHeader
           title="Вступление"

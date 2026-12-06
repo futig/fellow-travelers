@@ -216,6 +216,22 @@ describe('MyTrip', () => {
       expect(text).toHaveClass('instruction');
     });
 
+    it('место сбора открывается на карте — по координатам или адресу', async () => {
+      const event = makeEvent({
+        is_participant: true,
+        meeting_point: {
+          address: 'Аэропорт Геленджик, выход № 3',
+          lat: 44.5622,
+          lon: 38.0848,
+        },
+      });
+      renderMyTrip(makeMyTrip({ event }));
+      await click(/Открыть место сбора на карте/);
+      expect(api.openExternal).toHaveBeenCalledWith(
+        'https://yandex.ru/maps/?ll=38.0848%2C44.5622&pt=38.0848%2C44.5622&z=17&l=map',
+      );
+    });
+
     it.each([
       ['https://t.me/geleng_chat', true],
       ['https://example.com/chat', false],
@@ -292,7 +308,9 @@ describe('MyTrip', () => {
       await click(/Я уехал/);
       expect(await screen.findByRole('heading', { name: 'Отметить отъезд?' })).toBeInTheDocument();
       expect(
-        screen.getByText('Отметку нельзя отменить — после неё изменить поездку не получится'),
+        screen.getByText(
+          'После отъезда изменить поездку не получится, если только вы не исправите отметку',
+        ),
       ).toBeInTheDocument();
       await click('Нет, вернуться обратно');
       expect(api.setMyMarks).not.toHaveBeenCalled();
@@ -350,15 +368,11 @@ describe('MyTrip', () => {
   });
 
   describe('действия', () => {
-    it('«Изменить данные» при assigned: подтверждение → go-solo → мастер со state', async () => {
+    it('«Изменить данные» при assigned — сразу в сводку без go-solo', async () => {
       renderMyTrip(assigned());
       await click(/Изменить данные/);
-      expect(await screen.findByRole('heading', { name: 'Изменить данные?' })).toBeInTheDocument();
-      await click('Да, изменить');
-      expect(api.goSolo).toHaveBeenCalledWith(EVENT_ID);
-      expect(await screen.findByTestId('wizard')).toHaveTextContent(
-        `${GROUP}/apply?step=review {"seekCompanions":true}`,
-      );
+      expect(screen.getByTestId('wizard')).toHaveTextContent(`${GROUP}/apply?step=review`);
+      expect(api.goSolo).not.toHaveBeenCalled();
     });
 
     it('«Изменить данные» без трансфера — сразу в сводку мастера', async () => {
@@ -399,6 +413,9 @@ describe('MyTrip', () => {
         );
         expect(await title('Хорошей дороги!')).toBeInTheDocument();
         expect(screen.getByText('Вы отметили отъезд. Хорошей дороги!')).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: /Я ещё не уехал — исправить отметку/ }),
+        ).toBeInTheDocument();
         for (const name of [
           /Изменить данные/,
           /Поеду один/,
@@ -413,6 +430,21 @@ describe('MyTrip', () => {
         expect(screen.queryByText('Пока никого не нашли')).not.toBeInTheDocument();
       },
     );
+
+    it('ошибочный отъезд исправляется: departed: false', async () => {
+      renderMyTrip(
+        makeMyTrip({
+          application: makeApplication({ departed_at: '2026-08-22T12:50:00+03:00' }),
+        }),
+        '2026-08-22T13:00:00+03:00',
+      );
+      await click(/Я ещё не уехал — исправить отметку/);
+      expect(
+        await screen.findByRole('heading', { name: 'Исправить отметку?' }),
+      ).toBeInTheDocument();
+      await click('Да, я ещё не уехал');
+      expect(api.setMyMarks).toHaveBeenCalledWith(EVENT_ID, { departed: false });
+    });
 
     it('после отъезда при assigned список попутчиков остаётся', async () => {
       const data = assigned();

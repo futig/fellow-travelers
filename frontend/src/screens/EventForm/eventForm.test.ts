@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { COORDINATES_FORMAT_ERROR, COORDINATES_RANGE_ERROR } from '../../lib/coordinates';
 import { makeEvent } from '../../test/events';
 import {
   apiFieldsToForm,
@@ -82,6 +83,30 @@ describe('validateEventForm', () => {
     expect(validateEventForm({ ...filled, chat_url: 'https://t.me/+abc' })).toEqual({});
   });
 
+  it('координаты необязательны, но проверяются', () => {
+    expect(
+      validateEventForm({
+        ...filled,
+        meeting_coords: '55.97, 37.41',
+        destination_coords: '44.56, 38.08',
+      }),
+    ).toEqual({});
+    expect(validateEventForm({ ...filled, meeting_coords: '55.97' }).meeting_coords).toBe(
+      COORDINATES_FORMAT_ERROR,
+    );
+    expect(validateEventForm({ ...filled, destination_coords: '95, 37' }).destination_coords).toBe(
+      COORDINATES_RANGE_ERROR,
+    );
+    expect(
+      validateEventForm({
+        ...filled,
+        pickup_same: false,
+        pickup_address: 'Парковка',
+        pickup_coords: '55.97, 37.41, 1',
+      }).pickup_coords,
+    ).toBe(COORDINATES_FORMAT_ERROR);
+  });
+
   it.each([
     'https://t.me/proxy?server=1.2.3.4&port=443&secret=abc',
     'https://t.me/share/url?url=https://evil.com',
@@ -120,6 +145,19 @@ describe('formToCreate', () => {
     expect(
       formToCreate({ ...filled, pickup_same: false, pickup_address: 'Парковка P1' }).pickup_point,
     ).toEqual({ address: 'Парковка P1' });
+  });
+
+  it('координаты попадают в точки', () => {
+    expect(
+      formToCreate({
+        ...filled,
+        meeting_coords: '55.97, 37.41',
+        destination_coords: '44.56, 38.08',
+      }),
+    ).toMatchObject({
+      meeting_point: { address: 'Аэропорт, выход 3', lat: 55.97, lon: 37.41 },
+      destination: { address: 'Отель', lat: 44.56, lon: 38.08 },
+    });
   });
 });
 
@@ -161,6 +199,13 @@ describe('formToUpdate', () => {
       pickup_point: null,
     });
   });
+
+  it('только координаты — обновляет точку, не трогая адрес', () => {
+    const v = { ...eventToForm(event), destination_coords: '44.56, 38.08' };
+    expect(formToUpdate(v, event)).toEqual({
+      destination: { address: 'Геленджик, ул. Курортная, 1', lat: 44.56, lon: 38.08 },
+    });
+  });
 });
 
 describe('apiFieldsToForm', () => {
@@ -169,12 +214,14 @@ describe('apiFieldsToForm', () => {
       apiFieldsToForm({
         'meeting_point.address': 'Обязательное поле',
         'pickup_point.address': 'Не длиннее 500 символов',
+        'destination.lat': 'Укажите обе координаты или ни одной',
         ends_on: 'Дата окончания раньше даты начала',
         unknown: 'x',
       }),
     ).toEqual({
       meeting_address: 'Обязательное поле',
       pickup_address: 'Не длиннее 500 символов',
+      destination_coords: 'Укажите обе координаты или ни одной',
       ends_on: 'Дата окончания раньше даты начала',
     });
   });

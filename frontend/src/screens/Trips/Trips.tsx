@@ -5,7 +5,7 @@ import type { Trip } from '../../api/types';
 import { useBack } from '../../lib/useBack';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
-import { FlightOption } from '../../ui/FlightOption/FlightOption';
+import { FlightInfo } from '../../ui/FlightInfo/FlightInfo';
 import { Icon } from '../../ui/Icon/Icon';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
@@ -70,10 +70,10 @@ export function Trips() {
           <ul className={styles.list}>
             {sorted.map((trip) => (
               <li key={trip.id}>
-                <FlightOption
+                <FlightInfo
                   trip={trip}
-                  withDate
-                  onClick={() => void navigate(`${base}/${trip.id}`)}
+                  onEdit={() => void navigate(`${base}/${trip.id}`)}
+                  editLabel="Изменить рейс"
                 />
               </li>
             ))}

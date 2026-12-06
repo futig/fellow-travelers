@@ -1,11 +1,24 @@
 import {
   keepPreviousData,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { fetchAdminParticipants, fetchAdminTransfers, type ParticipantsFilters } from './admin';
+import { useEffect } from 'react';
+import {
+  createAdminTransfer,
+  fetchAdminBoard,
+  fetchAdminHistory,
+  fetchAdminParticipants,
+  fetchAdminTransfers,
+  markAdminApplicationDeparted,
+  markAdminTransferDeparted,
+  setAdminTransferMembers,
+  type BoardFilters,
+  type ParticipantsFilters,
+} from './admin';
 import {
   cancelMyApplication,
   fetchMyApplication,
@@ -15,6 +28,7 @@ import {
   upsertMyApplication,
 } from './applications';
 import { createEvent, fetchEvent, fetchMyEvents, updateEvent } from './events';
+import { searchFlights } from './flights';
 import { fetchEventInvite, fetchInvitePreview, joinByInvite } from './invites';
 import { queryKeys } from './keys';
 import { searchLocations } from './locations';
@@ -27,7 +41,9 @@ import type {
   Event,
   EventCreate,
   EventUpdate,
+  HistoryPage,
   MarksInput,
+  Transfer,
   TripInput,
   TripUpdate,
 } from './types';
@@ -82,6 +98,37 @@ export function useTrips(eventId: string) {
   return useQuery({ queryKey: queryKeys.trips(eventId), queryFn: () => fetchEventTrips(eventId) });
 }
 
+/**
+ * Поиск рейса у поставщика (CAP-05). Запрос — только на экране результатов.
+ * Найденное поставщик сохраняет в группу: обновляем список рейсов и всё, где рейс встроен.
+ */
+export function useSearchFlights(
+  eventId: string,
+  number: string,
+  date: string,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: queryKeys.flightSearch(eventId, number, date),
+    queryFn: () => searchFlights(eventId, number, date),
+    enabled: enabled && number.trim() !== '' && date !== '',
+    // Поставщик может быть недоступен: повтор не ускорит ответ, показываем ручные рейсы сразу.
+    retry: false,
+    staleTime: 5 * 60_000,
+  });
+  useEffect(() => {
+    if (!query.data) return;
+    void invalidate(client, [
+      queryKeys.trips(eventId),
+      queryKeys.myApplication(eventId),
+      queryKeys.myTrip(eventId),
+      queryKeys.admin(eventId),
+    ]);
+  }, [client, eventId, query.data]);
+  return query;
+}
+
 export function useMyApplication(eventId: string) {
   return useQuery({
     queryKey: queryKeys.myApplication(eventId),
@@ -111,6 +158,31 @@ export function useAdminTransfers(eventId: string, { enabled = true }: { enabled
   return useQuery({
     queryKey: queryKeys.adminTransfers(eventId),
     queryFn: () => fetchAdminTransfers(eventId),
+    enabled,
+  });
+}
+
+/** Табло рейсов группы; фильтры уходят в API, прошлый результат виден во время загрузки. */
+export function useAdminBoard(
+  eventId: string,
+  filters: BoardFilters = {},
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  return useQuery({
+    queryKey: queryKeys.adminBoard(eventId, filters),
+    queryFn: () => fetchAdminBoard(eventId, filters),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+/** История изменений группы с подгрузкой страниц назад (`before_seq`). */
+export function useAdminHistory(eventId: string, { enabled = true }: { enabled?: boolean } = {}) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.adminHistory(eventId),
+    queryFn: ({ pageParam }) => fetchAdminHistory(eventId, { limit: 50, before_seq: pageParam }),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (lastPage: HistoryPage) => lastPage.next_before_seq ?? undefined,
     enabled,
   });
 }
@@ -145,6 +217,25 @@ function afterTripsChange(client: QueryClient, eventId: string) {
     queryKeys.myTrip(eventId),
     queryKeys.admin(eventId),
   ]);
+}
+
+/** После ручного вмешательства админа: табло, списки, трансферы и «поездка» участника. */
+function afterAdminChange(client: QueryClient, eventId: string) {
+  return invalidate(client, [
+    queryKeys.admin(eventId),
+    queryKeys.myApplication(eventId),
+    queryKeys.myTrip(eventId),
+    queryKeys.myEvents,
+  ]);
+}
+
+/** Обновляет список трансферов в кэше, пока invalidate не перезапросит его. */
+function setTransferInCache(client: QueryClient, eventId: string, transfer: Transfer) {
+  client.setQueryData(queryKeys.adminTransfers(eventId), (old: Transfer[] | undefined) => {
+    if (!old) return old;
+    const others = old.filter((t) => t.id !== transfer.id);
+    return transfer.members.length === 0 ? others : [...others, transfer];
+  });
 }
 
 // ---------- Мутации ----------
@@ -257,4 +348,55 @@ export function useCancelApplication(eventId: string) {
 
 export function useSetMarks(eventId: string) {
   return useApplicationMutation(eventId, (body: MarksInput) => setMyMarks(eventId, body));
+}
+
+export function useCreateAdminTransfer(eventId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (applicationIds: string[]) => createAdminTransfer(eventId, applicationIds),
+    onSuccess: (transfer) => {
+      // Даже без прогретого списка кладём новый трансфер: экран деталей откроется сразу.
+      client.setQueryData(queryKeys.adminTransfers(eventId), (old: Transfer[] | undefined) => [
+        ...(old ?? []).filter((t) => t.id !== transfer.id),
+        transfer,
+      ]);
+      return afterAdminChange(client, eventId);
+    },
+  });
+}
+
+export function useSetAdminTransferMembers(eventId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      transferId,
+      applicationIds,
+    }: {
+      transferId: string;
+      applicationIds: string[];
+    }) => setAdminTransferMembers(eventId, transferId, applicationIds),
+    onSuccess: (transfer) => {
+      setTransferInCache(client, eventId, transfer);
+      return afterAdminChange(client, eventId);
+    },
+  });
+}
+
+export function useMarkAdminApplicationDeparted(eventId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (applicationId: string) => markAdminApplicationDeparted(eventId, applicationId),
+    onSuccess: () => afterAdminChange(client, eventId),
+  });
+}
+
+export function useMarkAdminTransferDeparted(eventId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (transferId: string) => markAdminTransferDeparted(eventId, transferId),
+    onSuccess: (transfer) => {
+      setTransferInCache(client, eventId, transfer);
+      return afterAdminChange(client, eventId);
+    },
+  });
 }

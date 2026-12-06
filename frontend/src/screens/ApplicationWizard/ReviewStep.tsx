@@ -34,6 +34,8 @@ export interface SubmitError {
 interface Props {
   trip: Trip;
   input: ApplicationInput;
+  /** Правка назначенной заявки: сервер проверит совместимость с попутчиками. */
+  assigned?: boolean;
   onEdit: (section: ReviewSection) => void;
   onSubmit: () => void;
   pending: boolean;
@@ -72,7 +74,15 @@ function ProfileRow({ onEdit }: { onEdit: () => void }) {
 }
 
 /** Сводка «Всё верно?»: каждая строка с карандашом ведёт на свой шаг, «Да, всё верно» отправляет заявку. */
-export function ReviewStep({ trip, input, onEdit, onSubmit, pending, error }: Props) {
+export function ReviewStep({
+  trip,
+  input,
+  assigned = false,
+  onEdit,
+  onSubmit,
+  pending,
+  error,
+}: Props) {
   const companion = companionRow(input);
   const baggage = capitalize(formatBaggage(input.baggage_count));
   const wait =
@@ -94,7 +104,15 @@ export function ReviewStep({ trip, input, onEdit, onSubmit, pending, error }: Pr
 
   return (
     <Screen>
-      <WizardHeader step={5} title="Всё верно?" subtitle="Проверьте данные" />
+      <WizardHeader
+        step={5}
+        title="Всё верно?"
+        subtitle={
+          assigned
+            ? 'Проверим, подходят ли новые данные попутчикам. Если нет — найдём других'
+            : 'Проверьте данные'
+        }
+      />
       <ul className={styles.options} aria-busy={pending || undefined}>
         <li>
           <ProfileRow onEdit={() => onEdit('profile')} />
