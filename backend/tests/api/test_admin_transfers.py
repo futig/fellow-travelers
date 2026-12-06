@@ -31,6 +31,7 @@ from app.models import (
     TransferStatus,
     User,
 )
+from app.services.matching import match_application
 from tests.api.conftest import OTHER_TELEGRAM_ID, USER_TELEGRAM_ID, auth_headers
 from tests.api.test_admin import ADMIN_TELEGRAM_ID, BASE
 from tests.e2e.test_pre_mvp import assert_invariants
@@ -388,6 +389,55 @@ async def test_set_members_adds_third(
         ApplicationStatus.ASSIGNED,
         uuid.UUID(transfer_id),
     )
+
+
+async def test_set_members_pins_manual_composition(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    """Ручная правка автотрансфера фиксирует состав; автоподбор его не дополняет."""
+    event_pk, event_id = event.id, str(event.id)
+    first = await applicant(db_session, event_pk, "Ann", 0, baggage_count=0, max_wait_minutes=60)
+    second = await applicant(db_session, event_pk, "Ben", 10, baggage_count=0, max_wait_minutes=60)
+    third = await applicant(db_session, event_pk, "Cara", 20, baggage_count=0, max_wait_minutes=60)
+    fourth = await applicant(db_session, event_pk, "Dan", 30, baggage_count=0, max_wait_minutes=60)
+    await match_application(db_session, first)
+    await match_application(db_session, second)
+    await db_session.flush()
+    transfer = await db_session.scalar(select(Transfer).where(Transfer.event_id == event_pk))
+    assert transfer is not None
+    initial_origin = transfer.origin
+    assert initial_origin == TransferOrigin.AUTO
+
+    await call(
+        api_client,
+        "PUT",
+        MEMBERS_PATH,
+        expect=200,
+        event_id=event_id,
+        transfer_id=str(transfer.id),
+        json={"application_ids": [str(first.id), str(third.id)]},
+    )
+    await db_session.refresh(transfer)
+    assert transfer.origin == TransferOrigin.ADMIN
+
+    user = await db_session.get(User, fourth.user_id)
+    assert user is not None
+    response = await api_client.put(
+        f"/events/{event.id}/my-application",
+        headers=auth_headers(user.telegram_id),
+        json={
+            "trip_id": str(fourth.trip_id),
+            "with_companion": False,
+            "baggage_count": 0,
+            "max_wait_minutes": 60,
+            "seek_companions": True,
+        },
+    )
+    assert response.status_code == 200
+    assert_contract(response, "PUT", "/events/{event_id}/my-application")
+    await db_session.refresh(fourth)
+    assert fourth.transfer_id != transfer.id
+    await assert_invariants(db_session, event_pk)
 
 
 async def test_set_members_returns_removed_to_searching(

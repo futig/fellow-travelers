@@ -414,11 +414,65 @@ async def test_provider_unavailable_backs_off_and_counts_error(
 
 
 async def test_manual_trip_is_not_polled(db_session: AsyncSession, event: Event) -> None:
-    await make_trip(db_session, event_id=event.id)  # source=manual
+    await make_trip(db_session, event_id=event.id)  # source=manual, без provider_ref
     provider = FakeProvider({"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL)})
 
     assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 0
     assert provider.fetch_calls == []
+
+
+async def test_manual_source_with_provider_ref_is_replaced_by_provider(
+    db_session: AsyncSession, event: Event
+) -> None:
+    """Ручная правка provider-рейса не отменяет опрос: данные поставщика снова главные (CAP-05)."""
+    trip = await provider_trip(
+        db_session,
+        event,
+        source=TripSource.MANUAL,
+        estimated_arrival=SHIFTED_ARRIVAL,
+        status=TripStatus.DELAYED,
+    )
+    provider = FakeProvider(
+        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
+    )
+
+    assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert (
+        fresh.estimated_arrival,
+        fresh.status,
+        fresh.source,
+    ) == (DELAYED_ARRIVAL, TripStatus.DELAYED, TripSource.PROVIDER)
+    (row,) = await audit_rows(db_session, event.id)
+    assert row.details["changed_fields"] == ["estimated_arrival"]
+    (notification,) = await trip_changed_of(db_session, event.id)
+    assert notification.trip_id == trip.id
+
+
+async def test_manual_source_flips_to_provider_without_data_change(
+    db_session: AsyncSession, event: Event
+) -> None:
+    """Совпавшие данные не создают сообщение, но источник всё равно становится provider."""
+    trip = await provider_trip(
+        db_session,
+        event,
+        source=TripSource.MANUAL,
+        estimated_arrival=DELAYED_ARRIVAL,
+        status=TripStatus.DELAYED,
+    )
+    provider = FakeProvider(
+        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
+    )
+
+    assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert fresh.source == TripSource.PROVIDER
+    assert fresh.updated_at == NOW
+    assert await audit_rows(db_session, event.id) == []
+    assert await jobs_of(db_session, event.id) == []
+    assert await trip_changed_of(db_session, event.id) == []
 
 
 async def test_poll_shift_then_worker_excludes_changed_member(

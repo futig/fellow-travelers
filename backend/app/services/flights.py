@@ -244,7 +244,7 @@ def _backoff_active(trip_id: uuid.UUID) -> bool:
 
 
 def _backoff_clear(trip_id: uuid.UUID) -> None:
-    """Снимает бэкофф: до поставщика доехал успешный ответ или рейс уже не provider-рейс."""
+    """Снимает бэкофф: до поставщика доехал успешный ответ или у рейса больше нет provider_ref."""
     _poll_backoff_until.pop(trip_id, None)
     _poll_backoff_failures.pop(trip_id, None)
 
@@ -312,7 +312,7 @@ async def poll_due_trips(
     (`error`) не считается — данных нет, вместо них бэкофф в памяти процесса (5 минут,
     удвоение до часа), чтобы постоянный сбой поставщика не бил по API на каждом скане.
     Рейс, у которого запрос к поставщику даже не состоялся (исчез вместе с группой,
-    перестал быть provider-рейсом или уже не дью после перечитывания под блокировкой),
+    потерял `provider_ref` или уже не дью после перечитывания под блокировкой),
     не учитывается ни там, ни там и метрик не пишет.
 
     Один SELECT на скан; по каждому дью-рейсу — отдельная транзакция: HTTP к поставщику идёт
@@ -329,11 +329,7 @@ async def poll_due_trips(
     moment = now if now is not None else datetime.now(UTC)
     # join на events: группа удалена — CASCADE уберёт и рейсы, но при параллельном удалении
     # рейс мог быть выбран раньше, чем удаление доехало; join отсеивает такие гонки
-    stmt = (
-        select(Trip)
-        .join(Event, Event.id == Trip.event_id)
-        .where(Trip.source == TripSource.PROVIDER, Trip.provider_ref.is_not(None))
-    )
+    stmt = select(Trip).join(Event, Event.id == Trip.event_id).where(Trip.provider_ref.is_not(None))
     async with session_factory() as session:
         trips = list((await session.scalars(stmt)).all())
     due = [
@@ -365,8 +361,8 @@ async def _poll_one(
     """Опрашивает один рейс в своей транзакции; `None` — опрос не состоялся без ошибки.
 
     `None` означает, что между сканом и транзакцией рейс исчез (группа удалена параллельно),
-    админ успел отредактировать его (стал manual) или он больше не дью: считать такой пропуск
-    ни успехом, ни ошибкой нельзя — данных поставщика он не касался.
+    потерял `provider_ref` или он больше не дью: считать такой пропуск ни успехом, ни ошибкой
+    нельзя — данных поставщика он не касался.
     """
     async with session_factory() as session:
         await lock_event(session, event_id)
@@ -380,7 +376,6 @@ async def _poll_one(
         ).one_or_none()
         if (
             fresh is None
-            or fresh.source != TripSource.PROVIDER
             or fresh.provider_ref is None
             or not poll_after(
                 fresh.status,
@@ -413,12 +408,17 @@ async def _poll_one(
             name for name in _POLL_FIELD_ORDER if values[name] != getattr(fresh, name)
         ]
         if not changed_fields:
+            # ручная правка provider-рейса не отменяет опрос: даже при совпавших данных
+            # источник снова поставщик. Это метаданные, поэтому без истории и уведомления.
+            fresh.source = TripSource.PROVIDER
             fresh.updated_at = moment
             await session.commit()
             _backoff_clear(trip_id)
             return FlightPollOutcome.NO_CHANGE
         for name in changed_fields:
             setattr(fresh, name, values[name])
+        # поставщик заменил ручное исправление админа — источник снова provider (CAP-05)
+        fresh.source = TripSource.PROVIDER
         await session.flush()
         record(
             session,
