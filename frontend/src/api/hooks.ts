@@ -123,6 +123,7 @@ export function useSearchFlights(
       queryKeys.trips(eventId),
       queryKeys.myApplication(eventId),
       queryKeys.myTrip(eventId),
+      queryKeys.myEvents,
       queryKeys.admin(eventId),
     ]);
   }, [client, eventId, query.data]);

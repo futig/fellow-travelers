@@ -56,7 +56,6 @@ export function historyTitle(entry: HistoryEntry): string {
       return `${person(entry.subject)}: ${status(entry.details.from_status)} → ${status(entry.details.to_status)}`;
     case 'marks_changed':
       if (entry.details.departed === true) return `${person(entry.subject)}: отмечен отъезд`;
-      if (entry.details.departed === false) return `${person(entry.subject)}: отъезд отменён`;
       if (entry.details.at_meeting_point === true) return `${person(entry.subject)}: на месте`;
       if (entry.details.at_meeting_point === false) return `${person(entry.subject)}: не на месте`;
       return `${person(entry.subject)}: отметки изменены`;
@@ -104,6 +103,16 @@ export function historyDetails(entry: HistoryEntry): string {
   }
   if (entry.action === 'application_submitted') {
     return entry.details.status ? `Статус: ${status(entry.details.status)}` : '';
+  }
+  if (entry.action === 'marks_changed') {
+    const parts: string[] = [];
+    if (typeof entry.details.at_meeting_point === 'boolean') {
+      parts.push(entry.details.at_meeting_point ? 'на месте' : 'не на месте');
+    }
+    if (typeof entry.details.departed === 'boolean') {
+      parts.push(entry.details.departed ? 'уехал' : 'не уехал');
+    }
+    return parts.join(' · ');
   }
   if (entry.action === 'transfer_dissolved') {
     const count = strings(entry.details.application_ids).length;

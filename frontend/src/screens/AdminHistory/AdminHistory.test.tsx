@@ -96,6 +96,30 @@ describe('AdminHistory', () => {
     expect(screen.getByText('правка организатора')).toBeInTheDocument();
   });
 
+  it('отметки: «на месте» и «уехал» не путаются с отменой отъезда', async () => {
+    api.fetchAdminHistory.mockResolvedValue({
+      items: [
+        entry({
+          seq: 4,
+          action: 'marks_changed',
+          details: { at_meeting_point: true, departed: false },
+        }),
+        entry({
+          seq: 5,
+          action: 'marks_changed',
+          details: { at_meeting_point: true, departed: true },
+        }),
+      ],
+      next_before_seq: null,
+    } satisfies HistoryPage);
+    renderHistory();
+    expect(await screen.findByText('Луна Сокол: на месте')).toBeInTheDocument();
+    expect(screen.getByText('Луна Сокол: отмечен отъезд')).toBeInTheDocument();
+    expect(screen.getAllByText('на месте · не уехал')).toHaveLength(1);
+    expect(screen.getByText('на месте · уехал')).toBeInTheDocument();
+    expect(screen.queryByText('отъезд отменён')).not.toBeInTheDocument();
+  });
+
   it('подгружает следующую страницу по before_seq', async () => {
     api.fetchAdminHistory
       .mockResolvedValueOnce({ items: [entry({ seq: 2 })], next_before_seq: 2 })

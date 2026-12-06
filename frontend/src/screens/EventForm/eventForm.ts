@@ -47,7 +47,7 @@ export const EMPTY_EVENT_FORM: EventFormValues = {
 
 /**
  * Группа → значения формы. В ответе `pickup_point` уже подставлен (равен месту сбора, если не задан),
- * поэтому «посадка там же» — когда адреса совпадают.
+ * поэтому «посадка там же» — когда совпадают и адрес, и координаты.
  */
 export function eventToForm(event: Event): EventFormValues {
   const pickup = event.pickup_point;
