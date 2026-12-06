@@ -341,7 +341,7 @@ describe('AdminHub — вкладка «Участники»', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Сервер недоступен');
     expect(screen.getByRole('heading', { name: 'Слёт в Геленджике' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Рейсы группы/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Рейсы и табло/ })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: /Повторить попытку/ }));
     expect(await screen.findByText('Ожидается 3 человека')).toBeInTheDocument();

@@ -81,25 +81,20 @@ export const TRIP_STATUS_FILTERS: readonly { id: TripStatus; label: string }[] =
 
 const TRIP_STATUS_IDS = new Set<string>(TRIP_STATUS_FILTERS.map((s) => s.id));
 
-/** Фильтры табло из `?status=…&airport=…&trip=…`; неизвестные статусы отбрасываем. */
-export function readBoardFilters(params: URLSearchParams): {
+/** Фильтры рейсов из `?status=…&airport=…`; неизвестные статусы отбрасываем. */
+export function readTripFilters(params: URLSearchParams): {
   status: TripStatus[];
   airport?: string;
-  trip?: string;
 } {
   const selected = new Set(params.getAll('status').filter((s) => TRIP_STATUS_IDS.has(s)));
   const status = TRIP_STATUS_FILTERS.map((s) => s.id).filter((id) => selected.has(id));
   const airport = params.get('airport') ?? undefined;
-  const trip = params.get('trip') ?? undefined;
-  const result: { status: TripStatus[]; airport?: string; trip?: string } = { status };
-  if (airport) result.airport = airport;
-  if (trip) result.trip = trip;
-  return result;
+  return airport ? { status, airport } : { status };
 }
 
 /** Новые параметры с переключённым статусом рейса (остальные параметры сохраняются). */
 export function toggleTripStatus(params: URLSearchParams, status: TripStatus): URLSearchParams {
-  const current = readBoardFilters(params).status;
+  const current = readTripFilters(params).status;
   const next = current.includes(status)
     ? current.filter((s) => s !== status)
     : [...current, status];
@@ -110,18 +105,10 @@ export function toggleTripStatus(params: URLSearchParams, status: TripStatus): U
 }
 
 /** Новые параметры с аэропортом прилёта; пустая строка — без фильтра. */
-export function setBoardAirport(params: URLSearchParams, locationId: string): URLSearchParams {
+export function setTripAirport(params: URLSearchParams, locationId: string): URLSearchParams {
   const result = new URLSearchParams(params);
   if (locationId) result.set('airport', locationId);
   else result.delete('airport');
-  return result;
-}
-
-/** Новые параметры с выбранным рейсом табло; пустая строка — все рейсы. */
-export function setBoardTrip(params: URLSearchParams, tripId: string): URLSearchParams {
-  const result = new URLSearchParams(params);
-  if (tripId) result.set('trip', tripId);
-  else result.delete('trip');
   return result;
 }
 

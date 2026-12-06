@@ -1,4 +1,4 @@
-import { History, Luggage, Plane, Send, Settings, Table2 } from 'lucide-react';
+import { History, Luggage, Plane, Send, Settings } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { isUnauthorized } from '../../api/errors';
 import { useEvent, useJoinAsParticipant, useTrips } from '../../api/hooks';
@@ -18,7 +18,7 @@ import styles from './AdminHub.module.css';
 import { ParticipantsTab } from './ParticipantsTab';
 import { TransfersTab } from './TransfersTab';
 
-const TRIPS_HINT = 'Участники выбирают рейс из этого списка';
+const TRIPS_HINT = 'Расписание, статусы и количество людей';
 
 const TABS: readonly Tab<AdminTab>[] = [
   { id: 'participants', label: 'Участники' },
@@ -110,17 +110,9 @@ export function AdminHub() {
           <li>
             <Option
               leading={<Icon icon={Plane} size={24} />}
-              title="Рейсы группы"
+              title="Рейсы и табло"
               subtitle={tripsSubtitle}
               onClick={go('/admin/trips')}
-            />
-          </li>
-          <li>
-            <Option
-              leading={<Icon icon={Table2} size={24} />}
-              title="Табло рейсов"
-              subtitle="Статусы, время прибытия и люди"
-              onClick={go('/admin/board')}
             />
           </li>
           <li>

@@ -65,7 +65,9 @@ describe('AdminHub', () => {
 
     expect(await screen.findByRole('heading', { name: 'Слёт в Геленджике' })).toBeInTheDocument();
     expect(screen.getByText('Администратор')).toBeInTheDocument();
-    expect(await screen.findByText(/2 рейса · Участники выбирают рейс/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/2 рейса · Расписание, статусы и количество людей/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Вступление закрыто/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Вступить как участник' })).not.toBeInTheDocument();
     expect(api.fetchEventInvite).not.toHaveBeenCalled();
@@ -76,8 +78,7 @@ describe('AdminHub', () => {
 
   it.each([
     ['Приглашение', '/admin/invite'],
-    ['Рейсы группы', '/admin/trips'],
-    ['Табло рейсов', '/admin/board'],
+    ['Рейсы и табло', '/admin/trips'],
     ['История изменений', '/admin/history'],
     ['Настройки группы', '/admin/settings'],
   ])('«%s» → %s', async (title, path) => {

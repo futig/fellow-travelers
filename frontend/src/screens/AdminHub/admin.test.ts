@@ -4,13 +4,12 @@ import { makeContact, makeTrip } from '../../test/fixtures';
 import { makeApplication, makeMember, makeTransfer } from '../../test/myTrip';
 import {
   adminMemberCaption,
-  readBoardFilters,
   readFilters,
   readTab,
-  setBoardAirport,
-  setBoardTrip,
+  readTripFilters,
   setTab,
   setTrip,
+  setTripAirport,
   sortParticipants,
   sortTransfers,
   toggleStatus,
@@ -56,26 +55,23 @@ describe('вкладки и фильтры', () => {
     expect(setTab(new URLSearchParams(), 'transfers').get('tab')).toBe('transfers');
   });
 
-  it('табло: статусы в порядке чипов, рейс и аэропорт', () => {
-    expect(readBoardFilters(new URLSearchParams())).toEqual({ status: [] });
+  it('рейсы: статусы в порядке чипов и аэропорт', () => {
+    expect(readTripFilters(new URLSearchParams())).toEqual({ status: [] });
     expect(
-      readBoardFilters(
+      readTripFilters(
         new URLSearchParams('status=landed&status=bogus&status=delayed&airport=a&trip=t'),
       ),
-    ).toEqual({ status: ['delayed', 'landed'], airport: 'a', trip: 't' });
+    ).toEqual({ status: ['delayed', 'landed'], airport: 'a' });
 
-    let p = new URLSearchParams('airport=a&trip=t');
+    let p = new URLSearchParams('airport=a');
     p = toggleTripStatus(p, 'cancelled');
     p = toggleTripStatus(p, 'delayed');
-    expect(p.toString()).toBe('airport=a&trip=t&status=delayed&status=cancelled');
+    expect(p.toString()).toBe('airport=a&status=delayed&status=cancelled');
     p = toggleTripStatus(p, 'delayed');
     expect(p.getAll('status')).toEqual(['cancelled']);
-    p = setBoardAirport(p, 'b');
+    p = setTripAirport(p, 'b');
     expect(p.get('airport')).toBe('b');
-    expect(setBoardAirport(p, '').has('airport')).toBe(false);
-    p = setBoardTrip(p, 't2');
-    expect(p.get('trip')).toBe('t2');
-    expect(setBoardTrip(p, '').has('trip')).toBe(false);
+    expect(setTripAirport(p, '').has('airport')).toBe(false);
   });
 });
 
