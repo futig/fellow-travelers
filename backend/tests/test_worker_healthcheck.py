@@ -11,9 +11,9 @@ from wsgiref.simple_server import WSGIServer
 import pytest
 from prometheus_client import start_http_server
 
+from app import worker_healthcheck as healthcheck
 from app.config import get_settings
 from app.observability import metrics
-from app.worker import healthcheck
 
 
 @pytest.fixture
@@ -119,16 +119,16 @@ def test_main_reads_port_from_settings(
 
 @pytest.mark.parametrize(("age", "code"), [(5, 0), (120, 1)])
 def test_module_exit_code(metrics_server: tuple[WSGIServer, int], age: float, code: int) -> None:
-    """Так Docker вызывает проверку: `python -m app.worker.healthcheck`, код процесса."""
+    """Так Docker вызывает проверку: `python -m app.worker_healthcheck`, код процесса."""
     _, port = metrics_server
     metrics.worker_last_poll_timestamp_seconds.set(time.time() - age)
     env = {**os.environ, "WORKER_METRICS_PORT": str(port)}
 
     result = subprocess.run(
-        [sys.executable, "-m", "app.worker.healthcheck"],
+        [sys.executable, "-m", "app.worker_healthcheck"],
         env=env,
         capture_output=True,
-        timeout=60,
+        timeout=5,
         check=False,
     )
 
@@ -139,10 +139,10 @@ def test_module_exit_code_without_server(closed_port: int) -> None:
     env = {**os.environ, "WORKER_METRICS_PORT": str(closed_port)}
 
     result = subprocess.run(
-        [sys.executable, "-m", "app.worker.healthcheck"],
+        [sys.executable, "-m", "app.worker_healthcheck"],
         env=env,
         capture_output=True,
-        timeout=60,
+        timeout=5,
         check=False,
     )
 
@@ -161,3 +161,23 @@ def test_settings_default_and_bounds(monkeypatch: pytest.MonkeyPatch) -> None:
     finally:
         monkeypatch.undo()
         get_settings.cache_clear()
+
+
+def test_healthcheck_import_does_not_load_worker_dependencies() -> None:
+    """Проверка Docker должна стартовать за 5 секунд без импорта aiogram и сервисов."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; import app.worker_healthcheck; "
+            "assert not any("
+            "name == prefix or name.startswith(prefix + '.') "
+            "for name in sys.modules "
+            "for prefix in ('app.worker', 'app.db', 'app.services', 'sqlalchemy', 'aiogram'))",
+        ],
+        capture_output=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr.decode()
