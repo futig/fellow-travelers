@@ -20,6 +20,7 @@ import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { SectionHeader } from '../../ui/SectionHeader/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import { transferNumbers } from '../AdminHub/admin';
 import styles from './TransferEditor.module.css';
 
@@ -313,6 +314,7 @@ export function TransferEditor() {
           {isNew ? 'Отмена' : 'Назад к трансферу'}
         </Button>
       </div>
+      <AdminBackButton onClick={() => replace(`/events/${eventId}/admin`)} />
     </Screen>
   );
 }

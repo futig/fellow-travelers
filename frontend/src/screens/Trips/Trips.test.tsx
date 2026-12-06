@@ -74,8 +74,10 @@ describe('Trips (Рейсы и табло)', () => {
     const list = await screen.findByRole('list', { name: 'Рейсы группы' });
     const cards = within(list).getAllByRole('article');
     expect(cards[0]).toHaveAttribute('aria-label', 'Рейс SU1148');
-    expect(cards[0]).toHaveTextContent('Ожидается 2 человека');
-    expect(cards[1]).toHaveTextContent('Пока никто не выбрал рейс');
+    expect(cards[0]).toHaveTextContent('Участники рейса · 2 человека');
+    expect(
+      within(cards[1]!).queryByRole('button', { name: /Участники рейса/ }),
+    ).not.toBeInTheDocument();
     // Имён участников на объединённом экране нет.
     expect(screen.queryByText('Луна Сокол')).not.toBeInTheDocument();
     // Сводных счётчиков тоже нет.
@@ -97,7 +99,7 @@ describe('Trips (Рейсы и табло)', () => {
 
   it('фильтр статуса — на клиенте, параметр в URL', async () => {
     const { router } = renderTrips();
-    await screen.findByText('Ожидается 2 человека');
+    await screen.findByRole('list', { name: 'Рейсы группы' });
     await userEvent.click(screen.getByRole('button', { name: 'Задержаны' }));
     expect(router.state.location.search).toBe('?status=delayed');
     expect(await screen.findByText('Рейсов не нашли')).toBeInTheDocument();
@@ -122,7 +124,7 @@ describe('Trips (Рейсы и табло)', () => {
   it('«Участники рейса» ведёт на фильтр по рейсу', async () => {
     renderTrips();
     const cards = await screen.findAllByRole('article', { name: /Рейс/ });
-    await userEvent.click(within(cards[0]!).getByRole('button', { name: 'Участники рейса' }));
+    await userEvent.click(within(cards[0]!).getByRole('button', { name: /Участники рейса/ }));
     expect(screen.getByTestId('location')).toHaveTextContent(
       `/events/${EVENT_ID}/admin?tab=participants&trip=trip-1`,
     );
@@ -146,7 +148,7 @@ describe('Trips (Рейсы и табло)', () => {
 
   it('«К управлению группой» возвращает назад', async () => {
     renderTrips();
-    await screen.findByText('Ожидается 2 человека');
+    await screen.findByRole('list', { name: 'Рейсы группы' });
     await userEvent.click(screen.getByRole('button', { name: /К управлению группой/ }));
     expect(screen.getByTestId('location')).toHaveTextContent(`/events/${EVENT_ID}/admin`);
   });

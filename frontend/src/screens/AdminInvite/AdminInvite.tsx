@@ -10,6 +10,7 @@ import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import styles from './AdminInvite.module.css';
 
 /** Текст для «Поделиться». */
@@ -91,6 +92,7 @@ export function AdminInvite() {
           {status?.text}
         </p>
       </div>
+      <AdminBackButton onClick={back} />
     </Screen>
   );
 }

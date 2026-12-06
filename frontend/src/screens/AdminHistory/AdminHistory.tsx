@@ -1,14 +1,13 @@
-import { ArrowLeft } from 'lucide-react';
 import { useParams } from 'react-router';
 import { useAdminHistory, useEvent } from '../../api/hooks';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
-import { Icon } from '../../ui/Icon/Icon';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { useBack } from '../../lib/useBack';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import {
   historyActor,
   historyDetails,
@@ -95,9 +94,7 @@ export function AdminHistory() {
             Не удалось обновить историю: {history.error.message}
           </p>
         )}
-        <Button variant="secondary" icon={<Icon icon={ArrowLeft} />} onClick={back}>
-          К управлению группой
-        </Button>
+        <AdminBackButton onClick={back} />
       </div>
     </Screen>
   );

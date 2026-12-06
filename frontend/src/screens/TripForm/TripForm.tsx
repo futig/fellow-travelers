@@ -1,6 +1,6 @@
 import { ArrowRight, X } from 'lucide-react';
 import { useState } from 'react';
-import { useParams } from 'react-router';
+import { useNavigate, useParams } from 'react-router';
 import { ApiError, isApiErrorCode, isUnauthorized } from '../../api/errors';
 import { useCreateTrip, useDeleteTrip, useEvent, useTrips, useUpdateTrip } from '../../api/hooks';
 import type { Trip } from '../../api/types';
@@ -17,6 +17,7 @@ import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { TextInput } from '../../ui/TextInput/TextInput';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
 import { OpenInTelegramScreen } from '../ErrorScreen/ErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import { LocationPicker } from './LocationPicker';
 import {
   apiFieldsToTripForm,
@@ -82,6 +83,7 @@ interface EditorProps {
 }
 
 function TripEditor({ eventId, trip, onDone }: EditorProps) {
+  const navigate = useNavigate();
   const [values, setValues] = useState<TripFormValues>(() =>
     trip ? tripToForm(trip) : EMPTY_TRIP_FORM,
   );
@@ -230,6 +232,7 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
           )}
         </div>
       )}
+      <AdminBackButton onClick={() => void navigate(`/events/${eventId}/admin`)} />
     </Screen>
   );
 }

@@ -16,6 +16,8 @@ interface Props {
   trip: Trip;
   /** Число чемоданов в строке даты; не передано — не показываем. */
   baggageCount?: number;
+  /** Без собственной карточки — когда FlightInfo вставляется в другую белую карточку. */
+  bare?: boolean;
   /** Кнопка-карандаш рядом с номером. */
   onEdit?: () => void;
   editLabel?: string;
@@ -51,7 +53,7 @@ function tripStatus(trip: Trip): { text: string; tone: Tone } | null {
 }
 
 /** Карточка рейса: номер, дата, время вылета и прилёта в поясах своих аэропортов, статус. */
-export function FlightInfo({ trip, baggageCount, onEdit, editLabel }: Props) {
+export function FlightInfo({ trip, baggageCount, bare = false, onEdit, editLabel }: Props) {
   const dep = trip.departure_location;
   const arr = trip.arrival_location;
   const delayed = isTripDelayed(trip);
@@ -68,7 +70,7 @@ export function FlightInfo({ trip, baggageCount, onEdit, editLabel }: Props) {
   const number = formatFlightNumber(trip.number);
 
   return (
-    <section className={styles.card} aria-label={`Рейс ${number}`}>
+    <section className={`${styles.card} ${bare ? styles.bare : ''}`} aria-label={`Рейс ${number}`}>
       <div className={styles.head}>
         <div className={styles.headText}>
           <p className={styles.number}>{number}</p>

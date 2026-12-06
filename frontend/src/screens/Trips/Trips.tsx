@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus, RefreshCw } from 'lucide-react';
+import { Plus, RefreshCw } from 'lucide-react';
 import { useId } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useAdminBoard, useEvent } from '../../api/hooks';
@@ -13,6 +13,7 @@ import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
+import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import {
   readTripFilters,
   setTripAirport,
@@ -150,24 +151,24 @@ export function Trips() {
                 <article className={styles.card} aria-label={`Рейс ${item.trip.number}`}>
                   <FlightInfo
                     trip={item.trip}
+                    bare
                     onEdit={() => void navigate(`${base}/${item.trip.id}`)}
                     editLabel="Изменить рейс"
                   />
-                  <p className={styles.people}>
-                    {item.people > 0
-                      ? `Ожидается ${item.people} ${plural(item.people, PEOPLE)}`
-                      : 'Пока никто не выбрал рейс'}
-                  </p>
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      void navigate(
-                        `/events/${eventId}/admin?tab=participants&trip=${item.trip.id}`,
-                      )
-                    }
-                  >
-                    Участники рейса
-                  </Button>
+                  {item.people > 0 && (
+                    <div className={styles.actions}>
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          void navigate(
+                            `/events/${eventId}/admin?tab=participants&trip=${item.trip.id}`,
+                          )
+                        }
+                      >
+                        Участники рейса · {item.people} {plural(item.people, PEOPLE)}
+                      </Button>
+                    </div>
+                  )}
                 </article>
               </li>
             ))}
@@ -183,9 +184,7 @@ export function Trips() {
           >
             Обновить
           </Button>
-          <Button variant="secondary" icon={<Icon icon={ArrowLeft} />} onClick={back}>
-            К управлению группой
-          </Button>
+          <AdminBackButton onClick={back} />
         </div>
       </div>
     </Screen>
