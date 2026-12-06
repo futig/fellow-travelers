@@ -1,7 +1,9 @@
+import { ArrowLeft } from 'lucide-react';
 import { useParams } from 'react-router';
 import { useAdminHistory, useEvent } from '../../api/hooks';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
+import { Icon } from '../../ui/Icon/Icon';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
@@ -19,7 +21,7 @@ import styles from './AdminHistory.module.css';
 /** История заявок и трансферов группы (только организатор). */
 export function AdminHistory() {
   const eventId = useParams().id ?? '';
-  useBack(`/events/${eventId}/admin`);
+  const back = useBack(`/events/${eventId}/admin`);
   const event = useEvent(eventId);
   const isAdmin = event.data?.is_admin === true;
   const history = useAdminHistory(eventId, { enabled: isAdmin });
@@ -27,7 +29,7 @@ export function AdminHistory() {
   if (event.isPending || (isAdmin && history.isPending)) {
     return (
       <Screen>
-        <ScreenHeader eyebrow="Администратор" title="История изменений" />
+        <ScreenHeader eyebrow="Администратор" title="История изменений" onEyebrowClick={back} />
         <div className={styles.content} aria-busy="true">
           <Skeleton height={88} count={4} />
         </div>
@@ -50,6 +52,7 @@ export function AdminHistory() {
         eyebrow="Администратор"
         title="История изменений"
         subtitle={loadedEvent.title}
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         {entries.length === 0 ? (
@@ -92,6 +95,9 @@ export function AdminHistory() {
             Не удалось обновить историю: {history.error.message}
           </p>
         )}
+        <Button variant="secondary" icon={<Icon icon={ArrowLeft} />} onClick={back}>
+          К управлению группой
+        </Button>
       </div>
     </Screen>
   );

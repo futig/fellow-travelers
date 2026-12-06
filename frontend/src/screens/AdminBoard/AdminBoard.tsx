@@ -1,4 +1,4 @@
-import { RefreshCw } from 'lucide-react';
+import { ArrowLeft, RefreshCw } from 'lucide-react';
 import { useId } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import type { BoardFilters } from '../../api/admin';
@@ -60,7 +60,7 @@ export function AdminBoard() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const replaceSearch = useReplaceSearch();
-  useBack(`/events/${eventId}/admin`);
+  const back = useBack(`/events/${eventId}/admin`);
   const { status, airport, trip: tripFilter } = readBoardFilters(searchParams);
   const filters: BoardFilters = {};
   if (status.length > 0) filters.trip_status = status;
@@ -92,7 +92,7 @@ export function AdminBoard() {
   if (event.isPending || (isAdmin && board.isPending)) {
     return (
       <Screen>
-        <ScreenHeader eyebrow="Администратор" title="Табло рейсов" />
+        <ScreenHeader eyebrow="Администратор" title="Табло рейсов" onEyebrowClick={back} />
         <div className={styles.content} aria-busy="true">
           <Skeleton height={140} />
           <Skeleton height={180} count={2} />
@@ -121,6 +121,7 @@ export function AdminBoard() {
         eyebrow="Администратор"
         title="Табло рейсов"
         subtitle={`${loadedEvent.title} · ${formatDateRange(loadedEvent.starts_on, loadedEvent.ends_on)}`}
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         {board.data && <CountersCard counters={board.data.counters} />}
@@ -232,6 +233,9 @@ export function AdminBoard() {
             disabled={board.isFetching}
           >
             Обновить
+          </Button>
+          <Button variant="secondary" icon={<Icon icon={ArrowLeft} />} onClick={back}>
+            К управлению группой
           </Button>
         </div>
       </div>

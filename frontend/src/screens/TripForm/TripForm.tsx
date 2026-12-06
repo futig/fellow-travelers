@@ -145,6 +145,7 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
         eyebrow="Администратор"
         title={trip ? `Рейс ${formatFlightNumber(trip.number)}` : 'Новый рейс'}
         subtitle="Время — местное, по часовому поясу аэропорта"
+        onEyebrowClick={onDone}
       />
       <Form onSubmit={submit} aria-busy={save.isPending}>
         <FormFields>

@@ -21,7 +21,7 @@ function byDeparture(a: Trip, b: Trip): number {
 export function Trips() {
   const eventId = useParams().id ?? '';
   const navigate = useNavigate();
-  useBack(`/events/${eventId}/admin`);
+  const back = useBack(`/events/${eventId}/admin`);
   const event = useEvent(eventId);
   const trips = useTrips(eventId);
   const base = `/events/${eventId}/admin/trips`;
@@ -31,6 +31,7 @@ export function Trips() {
       eyebrow="Администратор"
       title="Рейсы группы"
       subtitle="Участники выбирают рейс из этого списка"
+      onEyebrowClick={back}
     />
   );
   const footer = (

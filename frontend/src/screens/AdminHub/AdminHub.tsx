@@ -35,7 +35,7 @@ const panelId = (tab: AdminTab) => `admin-panel-${tab}`;
 export function AdminHub() {
   const eventId = useParams().id ?? '';
   const navigate = useNavigate();
-  useBack('/');
+  const back = useBack('/');
   const [searchParams] = useSearchParams();
   const replaceSearch = useReplaceSearch();
   const tab = readTab(searchParams);
@@ -80,6 +80,7 @@ export function AdminHub() {
         eyebrow="Администратор"
         title={event.title}
         subtitle={formatDateRange(event.starts_on, event.ends_on)}
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         {!event.join_open && (

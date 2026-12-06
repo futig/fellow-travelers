@@ -143,6 +143,13 @@ describe('AdminBoard', () => {
     expect(screen.queryByRole('article', { name: 'Рейс SU1148' })).not.toBeInTheDocument();
   });
 
+  it('«К управлению группой» возвращает назад', async () => {
+    renderBoard();
+    await screen.findByRole('region', { name: 'Сводка' });
+    await userEvent.click(screen.getByRole('button', { name: /К управлению группой/ }));
+    expect(screen.getByTestId('location')).toHaveTextContent(`/events/${EVENT_ID}/admin`);
+  });
+
   it('«Участники рейса» ведёт на фильтр по рейсу', async () => {
     renderBoard();
     await userEvent.click(await screen.findByRole('button', { name: 'Участники рейса' }));

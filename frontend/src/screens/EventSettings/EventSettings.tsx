@@ -63,7 +63,12 @@ export function EventSettings() {
 
   return (
     <Screen>
-      <ScreenHeader eyebrow="Администратор" title="Настройки группы" subtitle={event.title} />
+      <ScreenHeader
+        eyebrow="Администратор"
+        title="Настройки группы"
+        subtitle={event.title}
+        onEyebrowClick={back}
+      />
       <EventForm
         initial={eventToForm(event)}
         submitLabel="Сохранить"

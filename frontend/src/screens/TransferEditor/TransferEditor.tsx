@@ -205,6 +205,7 @@ export function TransferEditor() {
         eyebrow="Администратор"
         title={isNew ? 'Новый трансфер' : `Трансфер ${number ?? ''}`}
         subtitle="От двух заявок: до 3 пассажиров и 2 мест багажа"
+        onEyebrowClick={back}
       />
       <div className={styles.content}>
         <section className={styles.summary} aria-live="polite">
@@ -308,6 +309,9 @@ export function TransferEditor() {
             Расформировать трансфер
           </Button>
         )}
+        <Button variant="secondary" onClick={back} disabled={pending}>
+          {isNew ? 'Отмена' : 'Назад к трансферу'}
+        </Button>
       </div>
     </Screen>
   );
