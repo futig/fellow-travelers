@@ -112,9 +112,7 @@ async def test_start_without_phone_requests_contact(
     assert not markup.one_time_keyboard
     assert markup.input_field_placeholder == "Нажмите «Поделиться контактом»"
     assert message.answer.await_count == 1
-    assert message.answer.call_args.args[0] == (
-        "Чтобы начать, поделитесь контактом — он понадобится для связи"
-    )
+    assert message.answer.call_args.args[0] == texts.PHONE_REQUEST
     user = await get_user(db_session)
     assert user is not None
     assert user.first_name == "Анна"
