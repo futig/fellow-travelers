@@ -279,7 +279,8 @@ def seed_assets(web_image):
         "fellow-assets:/release-assets",
         web_image,
         "-ec",
-        "cp -an /usr/share/nginx/html/assets/. /release-assets/",
+        # BusyBox cp -n skips the entire existing destination for a source ending in /.
+        "cp -an /usr/share/nginx/html/assets/* /release-assets/",
     )
 
 
@@ -333,6 +334,19 @@ def smoke(config):
     probe = """
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
+from urllib.parse import urljoin
+
+class AssetParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.assets = set()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        path = attrs.get('src') if tag == 'script' else attrs.get('href') if tag == 'link' else None
+        if path and path.startswith('/assets/'):
+            self.assets.add(path)
 
 def status(url):
     try:
@@ -349,6 +363,17 @@ for url, expected in (
     actual = status(url)
     if actual != expected:
         raise RuntimeError(f'Smoke check {url}: expected {expected}, got {actual}')
+
+with urllib.request.urlopen('http://web/', timeout=5) as response:
+    parser = AssetParser()
+    parser.feed(response.read().decode('utf-8'))
+if not parser.assets:
+    raise RuntimeError('Smoke check: no application assets in HTML')
+for path in sorted(parser.assets):
+    url = urljoin('http://web/', path)
+    actual = status(url)
+    if actual != 200:
+        raise RuntimeError(f'Smoke check {url}: expected 200, got {actual}')
 """
     run(
         "docker",

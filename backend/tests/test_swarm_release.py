@@ -356,16 +356,26 @@ def test_swarm_setup_reuses_existing_overlay_on_repeated_deployments(
     )
 
 
-@pytest.mark.parametrize(("api_status", "succeeds"), [(401, True), (502, False)])
+@pytest.mark.parametrize(
+    ("api_status", "asset_status", "succeeds"),
+    [(401, 200, True), (502, 200, False), (401, 404, False)],
+)
 def test_smoke_accepts_expected_unauthorized_but_rejects_broken_proxy(
-    controller: ModuleType, monkeypatch: pytest.MonkeyPatch, api_status: int, succeeds: bool
+    controller: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    api_status: int,
+    asset_status: int,
+    succeeds: bool,
 ) -> None:
     import urllib.error
 
     def urlopen(url: str, *, timeout: int) -> Mock:
         if url.endswith("/api/v1/me"):
             raise urllib.error.HTTPError(url, api_status, "response", Message(), None)
+        if "/assets/" in url and asset_status != 200:
+            raise urllib.error.HTTPError(url, asset_status, "response", Message(), None)
         response = Mock(status=200)
+        response.read.return_value = b'<script src="/assets/index-test.js"></script>'
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         return response
@@ -380,5 +390,5 @@ def test_smoke_accepts_expected_unauthorized_but_rejects_broken_proxy(
     if succeeds:
         controller.smoke(config)
     else:
-        with pytest.raises(RuntimeError, match="got 502"):
+        with pytest.raises(RuntimeError, match=f"got {502 if api_status == 502 else asset_status}"):
             controller.smoke(config)
