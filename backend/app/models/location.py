@@ -18,3 +18,4 @@ class Location(Base):
     city: Mapped[str] = mapped_column(String(200))
     country: Mapped[str] = mapped_column(String(2))
     timezone: Mapped[str] = mapped_column(String(64))
+    provider_code: Mapped[str | None] = mapped_column(String(16))

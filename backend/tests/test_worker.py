@@ -224,7 +224,7 @@ async def test_invalid_bot_token_disables_notifications_and_worker_continues(
     caplog.set_level(logging.WARNING)
     stop = asyncio.Event()
     task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=0.01, flight_provider_factory=lambda: None)
+        worker.run(stop, poll_interval=0.01, provider_factory=lambda: None)
     )
 
     for _ in range(300):

@@ -18,8 +18,9 @@ _CODE_RES = {
     LocationKind.AIRPORT: re.compile(r"[A-Z]{3}"),
     LocationKind.STATION: re.compile(r"[A-Z0-9][A-Z0-9-]{1,7}"),
 }
+_STATION_PROVIDER_CODE_RE = re.compile(r"s\d{5,10}")
 _COUNTRY_RE = re.compile(r"[A-Z]{2}")
-_COLUMNS = ("code", "name", "city", "country", "timezone")
+_COLUMNS = ("code", "name", "city", "country", "timezone", "provider_code")
 
 
 class LocationsCsvError(ValueError):
@@ -31,7 +32,11 @@ AirportsCsvError = LocationsCsvError
 
 
 def load_locations(path: Path, kind: LocationKind) -> list[dict[str, str]]:
-    """Читает и проверяет справочник точек; дубли кодов ищутся в пределах одного файла."""
+    """Читает и проверяет справочник точек; дубли кодов ищутся в пределах одного файла.
+
+    `provider_code` — необязательный код точки у поставщика: у аэропортов он пустой,
+    у вокзалов обязателен и должен иметь вид `s<цифры>` (Яндекс.Расписания).
+    """
     rows: list[dict[str, str]] = []
     seen: set[str] = set()
     code_re = _CODE_RES[kind]
@@ -43,7 +48,7 @@ def load_locations(path: Path, kind: LocationKind) -> list[dict[str, str]]:
             line = reader.line_num
             values = {column: (row[column] or "").strip() for column in _COLUMNS}
             for column, value in values.items():
-                if not value:
+                if not value and column != "provider_code":
                     raise LocationsCsvError(f"{path.name}, строка {line}: пустое поле {column}")
             if not code_re.fullmatch(values["code"]):
                 raise LocationsCsvError(
@@ -52,6 +57,13 @@ def load_locations(path: Path, kind: LocationKind) -> list[dict[str, str]]:
             if not _COUNTRY_RE.fullmatch(values["country"]):
                 raise LocationsCsvError(
                     f"{path.name}, строка {line}: неверная страна {values['country']!r}"
+                )
+            if kind is LocationKind.STATION and not _STATION_PROVIDER_CODE_RE.fullmatch(
+                values["provider_code"]
+            ):
+                raise LocationsCsvError(
+                    f"{path.name}, строка {line}: неверный provider_code "
+                    f"{values['provider_code']!r}"
                 )
             try:
                 ZoneInfo(values["timezone"])
@@ -77,10 +89,15 @@ def load_stations(path: Path = STATIONS_CSV) -> list[dict[str, str]]:
 async def _upsert(session: AsyncSession, rows: list[dict[str, str]], kind: LocationKind) -> None:
     if not rows:
         return
-    stmt = insert(Location).values([{**row, "kind": kind} for row in rows])
+    # пустой provider_code (аэропорты) храним как NULL: колонка описывает только код поставщика
+    values = [{**row, "kind": kind, "provider_code": row["provider_code"] or None} for row in rows]
+    stmt = insert(Location).values(values)
     stmt = stmt.on_conflict_do_update(
         index_elements=[Location.kind, Location.code],
-        set_={column: stmt.excluded[column] for column in ("name", "city", "country", "timezone")},
+        set_={
+            column: stmt.excluded[column]
+            for column in ("name", "city", "country", "timezone", "provider_code")
+        },
     )
     await session.execute(stmt)
 

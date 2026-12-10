@@ -253,9 +253,7 @@ async def test_worker_commits_deletion_and_increments_metric(
     monkeypatch.setattr(worker, "delete_expired_events", real_delete)
     counter_before = total("ft_events_deleted_total")
     stop = asyncio.Event()
-    task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=60, flight_provider_factory=lambda: None)
-    )
+    task = asyncio.ensure_future(worker.run(stop, poll_interval=60, provider_factory=lambda: None))
 
     await asyncio.wait_for(deleted_seen.wait(), TIMEOUT)
     stop.set()
@@ -289,7 +287,7 @@ async def test_worker_scans_retention_on_first_pass_only(
     monkeypatch.setattr(worker, "delete_expired_events", fake_delete)
     stop = asyncio.Event()
     task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=0.01, flight_provider_factory=lambda: None)
+        worker.run(stop, poll_interval=0.01, provider_factory=lambda: None)
     )
 
     for _ in range(300):
@@ -321,7 +319,7 @@ async def test_worker_retention_error_does_not_break_the_loop(
     caplog.set_level(logging.WARNING)
     stop = asyncio.Event()
     task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=0.01, flight_provider_factory=lambda: None)
+        worker.run(stop, poll_interval=0.01, provider_factory=lambda: None)
     )
 
     for _ in range(300):

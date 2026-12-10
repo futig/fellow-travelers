@@ -15,6 +15,7 @@ PAYLOAD = {
     "BOT_TOKEN": "123:token",
     "POSTGRES_PASSWORD": "abc123",
     "TELEGRAM_RELAY_SECRET": "literal-${KEEP}-'\\\"$",
+    "YANDEX_RASP_API_KEY": "yandex-key-123",
 }
 
 
@@ -83,6 +84,19 @@ def test_installer_rejects_invalid_password(password: str) -> None:
         installer.secret_files({**PAYLOAD, "POSTGRES_PASSWORD": password})
 
 
+def test_installer_allows_empty_yandex_key() -> None:
+    installer = load_script("deploy/install-secrets.py")
+    files = installer.secret_files({**PAYLOAD, "YANDEX_RASP_API_KEY": ""})
+    assert files["api/yandex_rasp_api_key"] == ("", 1000, 0o400)
+
+
+@pytest.mark.parametrize("value", [" key", "key ", "key\n", "key\r", "key\0"])
+def test_installer_rejects_invalid_yandex_key(value: str) -> None:
+    installer = load_script("deploy/install-secrets.py")
+    with pytest.raises(ValueError, match="YANDEX_RASP_API_KEY"):
+        installer.secret_files({**PAYLOAD, "YANDEX_RASP_API_KEY": value})
+
+
 def test_upload_uses_stdin_and_pinned_ssh(monkeypatch: pytest.MonkeyPatch) -> None:
     uploader = load_script(".github/scripts/upload-runtime-secrets.py")
     for name, value in {
@@ -133,12 +147,25 @@ def test_failed_upload_does_not_print_remote_output(
 def test_production_spec_has_only_secret_paths() -> None:
     compose_text = (REPO / "deploy/docker-compose.prod.yml").read_text()
     compose = yaml.safe_load(compose_text)
-    for variable in ("BOT_TOKEN", "POSTGRES_PASSWORD", "TELEGRAM_RELAY_SECRET"):
+    for variable in (
+        "BOT_TOKEN",
+        "POSTGRES_PASSWORD",
+        "TELEGRAM_RELAY_SECRET",
+        "YANDEX_RASP_API_KEY",
+    ):
         assert "${" + variable + "}" not in compose_text
     for service in ("api", "bot", "worker"):
         environment = compose["services"][service]["environment"]
         assert environment["APP_SECRETS_DIR"] == "/run/secrets"
-        assert not {"DATABASE_URL", "BOT_TOKEN", "TELEGRAM_RELAY_SECRET"} & environment.keys()
+        assert (
+            not {
+                "DATABASE_URL",
+                "BOT_TOKEN",
+                "TELEGRAM_RELAY_SECRET",
+                "YANDEX_RASP_API_KEY",
+            }
+            & environment.keys()
+        )
     for service in ("api", "bot", "worker"):
         assert any(
             "${SECRETS_RELEASE}" in volume and volume.endswith(":ro")

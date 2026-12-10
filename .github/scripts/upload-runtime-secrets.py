@@ -19,7 +19,12 @@ def main() -> int:
         return 1
     payload = {
         name: os.environ.get(name, "")
-        for name in ("BOT_TOKEN", "POSTGRES_PASSWORD", "TELEGRAM_RELAY_SECRET")
+        for name in (
+            "BOT_TOKEN",
+            "POSTGRES_PASSWORD",
+            "TELEGRAM_RELAY_SECRET",
+            "YANDEX_RASP_API_KEY",
+        )
     }
     installer = (
         Path(__file__).resolve().parents[2] / "deploy/install-secrets.py"

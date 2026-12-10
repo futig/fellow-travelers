@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.models import (
@@ -70,10 +70,26 @@ async def _to_head(engine: AsyncEngine) -> None:
     await engine.dispose()
 
 
+async def _airport_id(session: AsyncSession, code: str) -> uuid.UUID:
+    """id аэропорта запросом без ORM: на 0002 в модели Location уже есть provider_code."""
+    location_id = await session.scalar(
+        text("SELECT id FROM locations WHERE kind = 'airport' AND code = :code"),
+        {"code": code},
+    )
+    assert location_id is not None
+    return location_id  # type: ignore[no-any-return]
+
+
 async def _add_member(
     session: AsyncSession, event_id: uuid.UUID, transfer_id: uuid.UUID | None = None, **kw: object
 ) -> Application:
-    trip = await make_trip(session, event_id=event_id, scheduled_arrival=ARRIVAL)
+    trip = await make_trip(
+        session,
+        event_id=event_id,
+        scheduled_arrival=ARRIVAL,
+        departure_location_id=await _airport_id(session, "SVX"),
+        arrival_location_id=await _airport_id(session, "SVO"),
+    )
     kw.setdefault("baggage_count", 0)
     application = await make_application(
         session, event_id=event_id, trip_id=trip.id, transfer_id=transfer_id, **kw
@@ -180,7 +196,13 @@ async def test_history_stays_correct_after_join_and_leave_through_api(
         leaver = await session.get(User, leaver_application.user_id)
         assert leaver is not None
         leaver_telegram_id = leaver.telegram_id
-        trip = await make_trip(session, event_id=group.event_id, scheduled_arrival=ARRIVAL)
+        trip = await make_trip(
+            session,
+            event_id=group.event_id,
+            scheduled_arrival=ARRIVAL,
+            departure_location_id=await _airport_id(session, "SVX"),
+            arrival_location_id=await _airport_id(session, "SVO"),
+        )
         await session.commit()
         trip_id = trip.id
     await _to_head(at_0002)

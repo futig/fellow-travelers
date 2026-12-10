@@ -66,6 +66,7 @@ PostgreSQL, Caddy и backup при обычном релизе не пересо
 | `SITE_ADDRESS` | Домен, сейчас `fellowtravelers.ddns.net`; для HTTP допустимо `:80` |
 | `ACME_EMAIL` | Email аккаунта ACME |
 | `TELEGRAM_RELAY_URL`, `TELEGRAM_RELAY_SECRET` | Необязательная пара настроек Telegram relay |
+| `YANDEX_RASP_API_KEY` | Необязательный ключ API Яндекс.Расписаний: включает поиск и опрос рейсов; без него поиск отвечает 503, ручные рейсы работают |
 
 Необязательные настройки: `INIT_DATA_MAX_AGE_SECONDS` (86400), `DEBUG` (false),
 `ACME_CA` (боевой Let's Encrypt). Actions Variable `YC_VM_SSH_USER` по умолчанию
@@ -85,7 +86,7 @@ CI нужны права на push образов и чтение адреса �
 
 ```text
 /var/lib/fellow-travelers/secrets/<run_id>-<attempt>/
-  api/{database_url,bot_token}
+  api/{database_url,bot_token,yandex_rasp_api_key}
   bot/{database_url,bot_token,telegram_relay_secret}
   db/password
   backup/pgpass

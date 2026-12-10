@@ -1,8 +1,8 @@
-"""Опрос рейсов у поставщика воркером: `poll_after`, `poll_due_trips` и подключение в `run`.
+"""Опрос рейсов поставщика воркером: `poll_after`, `poll_due_trips` и подключение в `run`.
 
 `poll_due_trips` работает в своих сессиях на общем соединении теста (`shared_session_factory`),
 поэтому данные `db_session` ему видны, а в конце всё откатывается. Поставщик — фейк, считающий
-вызовы `fetch`: повтор скана после недоступности проверяется честно, без сети и часов.
+вызовы `refresh`: повтор скана после недоступности и бюджет проверяются честно, без сети и часов.
 """
 
 import asyncio
@@ -12,11 +12,12 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.worker as worker
-from app.flights import FlightInfo, ProviderUnavailableError
+from app.config import get_settings
 from app.models import (
     ActorKind,
     Application,
@@ -28,14 +29,17 @@ from app.models import (
     JobStatus,
     Notification,
     NotifyKind,
+    TransportMode,
     Trip,
     TripSource,
     TripStatus,
 )
-from app.services import flights as flights_service
-from app.services.flights import poll_after, poll_due_trips
+from app.providers import ProviderTripRef, ProviderUnavailableError, TripInfo, TripQuery
+from app.providers.yandex import YandexRaspProvider
+from app.services import trips_provider
 from app.services.jobs import JobOutcome, process_next
 from app.services.matching import match_application
+from app.services.trips_provider import poll_after, poll_due_trips, reset_poll_budget
 from tests.factories import make_application, make_event, make_trip, make_user
 from tests.helpers.audit_replay import audit_rows
 from tests.helpers.jobs import jobs_of, shared_session_factory
@@ -52,13 +56,15 @@ TIMEOUT = 5.0
 
 
 @pytest.fixture(autouse=True)
-def reset_poll_backoff() -> Iterator[None]:
-    """Бэкофф опроса — память процесса: тест начинается и кончается без чужих пауз."""
-    flights_service._poll_backoff_until.clear()
-    flights_service._poll_backoff_failures.clear()
+def reset_poll_state() -> Iterator[None]:
+    """Бэкофф и бюджет опроса — память процесса: тест начинается и кончается без чужих пауз."""
+    trips_provider._poll_backoff_until.clear()
+    trips_provider._poll_backoff_failures.clear()
+    reset_poll_budget()
     yield
-    flights_service._poll_backoff_until.clear()
-    flights_service._poll_backoff_failures.clear()
+    trips_provider._poll_backoff_until.clear()
+    trips_provider._poll_backoff_failures.clear()
+    reset_poll_budget()
 
 
 @pytest.fixture
@@ -71,44 +77,47 @@ class FakeProvider:
 
     def __init__(
         self,
-        flights: dict[str, FlightInfo | None] | None = None,
+        trips: dict[str, TripInfo | None] | None = None,
         error: Exception | None = None,
     ) -> None:
-        self.flights = flights if flights is not None else {}
+        self.trips = trips if trips is not None else {}
         self.error = error
-        self.fetch_calls: list[str] = []
+        self.refresh_calls: list[ProviderTripRef] = []
 
-    async def search(self, number: str, on_date: date) -> list[FlightInfo]:
+    async def search(self, query: TripQuery) -> list[TripInfo]:
         return []
 
-    async def fetch(self, provider_ref: str) -> FlightInfo | None:
-        self.fetch_calls.append(provider_ref)
+    async def refresh(self, ref: ProviderTripRef) -> TripInfo | None:
+        self.refresh_calls.append(ref)
         if self.error is not None:
             raise self.error
-        result: FlightInfo | None = self.flights.get(provider_ref)
+        result: TripInfo | None = self.trips.get(ref.provider_ref)
         return result
 
 
 class _StubProvider:
     """Пустой поставщик для цикла воркера: `poll_due_trips` подменён, до данных не доходит."""
 
-    async def search(self, number: str, on_date: date) -> list[FlightInfo]:
+    async def search(self, query: TripQuery) -> list[TripInfo]:
         return []
 
-    async def fetch(self, provider_ref: str) -> FlightInfo | None:
+    async def refresh(self, ref: ProviderTripRef) -> TripInfo | None:
         return None
 
 
-def flight_info(
+def trip_info(
     *,
     provider_ref: str = "ref-1",
+    number: str = "SU1234",
     scheduled_departure: datetime = DEPARTURE,
     scheduled_arrival: datetime = ARRIVAL,
     estimated_arrival: datetime | None = None,
     status: TripStatus = TripStatus.SCHEDULED,
-) -> FlightInfo:
-    return FlightInfo(
+) -> TripInfo:
+    return TripInfo(
         provider_ref=provider_ref,
+        mode=TransportMode.FLIGHT,
+        number=number,
         departure_code="SVX",
         arrival_code="SVO",
         scheduled_departure=scheduled_departure,
@@ -120,6 +129,7 @@ def flight_info(
 
 async def provider_trip(session: AsyncSession, event: Event, **kw: Any) -> Trip:
     """Provider-рейс с устаревшим `updated_at`: дью для всех интервалов при `NOW`."""
+    kw.setdefault("number", "SU1234")
     kw.setdefault("source", TripSource.PROVIDER)
     kw.setdefault("provider_ref", "ref-1")
     kw.setdefault("updated_at", OLD_UPDATED)
@@ -303,23 +313,44 @@ def test_poll_after(
     assert poll_after(status, DEPARTURE, ARRIVAL, updated_at, now) is expected
 
 
+# ---------------------------------------------------------------- get_provider
+
+
+def test_get_provider_without_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = get_settings().model_copy(update={"yandex_rasp_api_key": SecretStr("")})
+    monkeypatch.setattr(trips_provider, "get_settings", lambda: settings)
+
+    assert trips_provider.get_provider() is None
+
+
+def test_get_provider_with_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = get_settings().model_copy(
+        update={
+            "yandex_rasp_api_key": SecretStr("secret"),
+            "yandex_rasp_base_url": "https://rasp.test/v3.0",
+        }
+    )
+    monkeypatch.setattr(trips_provider, "get_settings", lambda: settings)
+
+    assert isinstance(trips_provider.get_provider(), YandexRaspProvider)
+
+
 # ---------------------------------------------------------------- poll_due_trips
 
 
-async def test_changed_estimated_arrival_updates_trip_history_job_and_notification(
+async def test_changed_arrival_updates_trip_history_job_and_notification(
     db_session: AsyncSession, event: Event
 ) -> None:
     trip = await provider_trip(db_session, event)
-    provider = FakeProvider(
-        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
-    )
+    provider = FakeProvider({"ref-1": trip_info(scheduled_arrival=DELAYED_ARRIVAL)})
 
     polled = await poll_due_trips(shared_session_factory(db_session), provider, now=NOW)
 
     assert polled == 1
     fresh = await fresh_trip(db_session, trip.id)
-    assert (fresh.estimated_arrival, fresh.status) == (DELAYED_ARRIVAL, TripStatus.DELAYED)
+    assert (fresh.scheduled_arrival, fresh.status) == (DELAYED_ARRIVAL, TripStatus.SCHEDULED)
     assert fresh.source == TripSource.PROVIDER
+    assert provider.refresh_calls[0].on_date == date(2026, 11, 12)
 
     (row,) = await audit_rows(db_session, event.id)
     assert (row.action, row.reason, row.actor_kind) == (
@@ -328,7 +359,7 @@ async def test_changed_estimated_arrival_updates_trip_history_job_and_notificati
         ActorKind.SYSTEM,
     )
     assert (row.trip_id, row.actor_user_id) == (trip.id, None)
-    assert row.details["changed_fields"] == ["estimated_arrival", "status"]
+    assert row.details["changed_fields"] == ["scheduled_arrival"]
     assert row.details["effective_arrival_before"] == ARRIVAL.isoformat()
     assert row.details["effective_arrival_after"] == DELAYED_ARRIVAL.isoformat()
 
@@ -344,21 +375,50 @@ async def test_changed_estimated_arrival_updates_trip_history_job_and_notificati
     assert (notification.status, notification.trip_id) == (JobStatus.PENDING, trip.id)
 
 
+async def test_poll_derives_landed_status(db_session: AsyncSession, event: Event) -> None:
+    departure = datetime(2026, 11, 12, 0, 30, tzinfo=UTC)
+    arrival = datetime(2026, 11, 12, 2, 0, tzinfo=UTC)
+    trip = await provider_trip(
+        db_session,
+        event,
+        scheduled_departure=departure,
+        scheduled_arrival=arrival,
+        updated_at=datetime(2026, 11, 11, 23, 0, tzinfo=UTC),
+    )
+    provider = FakeProvider(
+        {"ref-1": trip_info(scheduled_departure=departure, scheduled_arrival=arrival)}
+    )
+
+    assert (
+        await poll_due_trips(
+            shared_session_factory(db_session),
+            provider,
+            now=datetime(2026, 11, 12, 3, 0, tzinfo=UTC),
+        )
+        == 1
+    )
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert fresh.status == TripStatus.LANDED
+    (row,) = await audit_rows(db_session, event.id)
+    assert row.details["changed_fields"] == ["status"]
+    # расчётное прибытие не сдвинулось — пересчёт не нужен, уведомление об изменении есть
+    assert await jobs_of(db_session, event.id) == []
+    (notification,) = await trip_changed_of(db_session, event.id)
+    assert notification.trip_id == trip.id
+
+
 async def test_same_data_moves_updated_at_and_writes_nothing(
     db_session: AsyncSession, event: Event
 ) -> None:
-    trip = await provider_trip(
-        db_session, event, estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED
-    )
-    provider = FakeProvider(
-        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
-    )
+    trip = await provider_trip(db_session, event)
+    provider = FakeProvider({"ref-1": trip_info()})
     factory = shared_session_factory(db_session)
 
     assert await poll_due_trips(factory, provider, now=NOW) == 1
 
     fresh = await fresh_trip(db_session, trip.id)
-    assert (fresh.estimated_arrival, fresh.status) == (DELAYED_ARRIVAL, TripStatus.DELAYED)
+    assert (fresh.status, fresh.scheduled_arrival) == (TripStatus.SCHEDULED, ARRIVAL)
     assert fresh.updated_at == NOW  # время последнего опроса сдвинуто
     assert await audit_rows(db_session, event.id) == []
     assert await jobs_of(db_session, event.id) == []
@@ -367,30 +427,41 @@ async def test_same_data_moves_updated_at_and_writes_nothing(
 
     # рейс опрошен только что: повторный скан его не берёт
     assert await poll_due_trips(factory, provider, now=NOW) == 0
-    assert provider.fetch_calls == ["ref-1"]
+    assert len(provider.refresh_calls) == 1
 
 
-async def test_provider_cancellation_updates_status_and_notifies(
+async def test_no_data_moves_updated_at_without_change(
     db_session: AsyncSession, event: Event
 ) -> None:
-    trip = await provider_trip(
-        db_session, event, estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED
-    )
-    provider = FakeProvider(
-        {"ref-1": flight_info(estimated_arrival=None, status=TripStatus.CANCELLED)}
-    )
+    trip = await provider_trip(db_session, event)
+    provider = FakeProvider({})
+    factory = shared_session_factory(db_session)
+    no_data_before = sample("ft_trip_polls_total", outcome="no_data")
 
-    assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
+    assert await poll_due_trips(factory, provider, now=NOW) == 1
 
     fresh = await fresh_trip(db_session, trip.id)
-    assert (fresh.status, fresh.estimated_arrival) == (TripStatus.CANCELLED, None)
-    (row,) = await audit_rows(db_session, event.id)
-    assert row.details["changed_fields"] == ["estimated_arrival", "status"]
-    # расчётное прибытие откатилось к расписанию — пересчёт нужен
-    (job,) = await jobs_of(db_session, event.id)
-    assert (job.kind, job.trip_id) == (JobKind.RECONCILE_TRIP, trip.id)
-    (notification,) = await trip_changed_of(db_session, event.id)
-    assert notification.trip_id == trip.id
+    assert (fresh.status, fresh.estimated_arrival) == (TripStatus.SCHEDULED, None)
+    assert fresh.updated_at == NOW
+    assert sample("ft_trip_polls_total", outcome="no_data") == no_data_before + 1
+    assert await audit_rows(db_session, event.id) == []
+    assert await jobs_of(db_session, event.id) == []
+    assert await trip_changed_of(db_session, event.id) == []
+
+
+async def test_uid_change_is_updated_silently(db_session: AsyncSession, event: Event) -> None:
+    trip = await provider_trip(db_session, event)
+    provider = FakeProvider({"ref-1": trip_info(provider_ref="ref-new")})
+    factory = shared_session_factory(db_session)
+
+    assert await poll_due_trips(factory, provider, now=NOW) == 1
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert fresh.provider_ref == "ref-new"
+    assert fresh.updated_at == NOW
+    assert await audit_rows(db_session, event.id) == []
+    assert await jobs_of(db_session, event.id) == []
+    assert await trip_changed_of(db_session, event.id) == []
 
 
 async def test_provider_unavailable_backs_off_and_counts_error(
@@ -399,53 +470,45 @@ async def test_provider_unavailable_backs_off_and_counts_error(
     trip = await provider_trip(db_session, event)
     provider = FakeProvider({}, error=ProviderUnavailableError("boom"))
     factory = shared_session_factory(db_session)
-    errors_before = sample("ft_flight_polls_total", outcome="error")
+    errors_before = sample("ft_trip_polls_total", outcome="error")
 
     assert await poll_due_trips(factory, provider, now=NOW) == 0
 
     fresh = await fresh_trip(db_session, trip.id)
     assert (fresh.status, fresh.estimated_arrival) == (TripStatus.SCHEDULED, None)
     assert fresh.updated_at == OLD_UPDATED  # время опроса не двигалось: рейс остаётся дью
-    assert sample("ft_flight_polls_total", outcome="error") == errors_before + 1
+    assert sample("ft_trip_polls_total", outcome="error") == errors_before + 1
 
     # бэкофф: рейс всё ещё дью, но поставщик для него больше не вызывается
     assert await poll_due_trips(factory, provider, now=NOW) == 0
-    assert provider.fetch_calls == ["ref-1"]
+    assert len(provider.refresh_calls) == 1
 
 
 async def test_manual_trip_is_not_polled(db_session: AsyncSession, event: Event) -> None:
     await make_trip(db_session, event_id=event.id)  # source=manual, без provider_ref
-    provider = FakeProvider({"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL)})
+    provider = FakeProvider({"ref-1": trip_info()})
 
     assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 0
-    assert provider.fetch_calls == []
+    assert provider.refresh_calls == []
 
 
-async def test_manual_source_with_provider_ref_is_replaced_by_provider(
+async def test_manual_source_with_provider_ref_is_refreshed_by_provider(
     db_session: AsyncSession, event: Event
 ) -> None:
-    """Ручная правка provider-рейса не отменяет опрос: данные поставщика снова главные (CAP-05)."""
-    trip = await provider_trip(
-        db_session,
-        event,
-        source=TripSource.MANUAL,
-        estimated_arrival=SHIFTED_ARRIVAL,
-        status=TripStatus.DELAYED,
-    )
-    provider = FakeProvider(
-        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
-    )
+    """Ручная правка provider-рейса не отменяет опрос: данные поставщика снова главные."""
+    trip = await provider_trip(db_session, event, source=TripSource.MANUAL)
+    provider = FakeProvider({"ref-1": trip_info(scheduled_arrival=DELAYED_ARRIVAL)})
 
     assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
 
     fresh = await fresh_trip(db_session, trip.id)
     assert (
-        fresh.estimated_arrival,
+        fresh.scheduled_arrival,
         fresh.status,
         fresh.source,
-    ) == (DELAYED_ARRIVAL, TripStatus.DELAYED, TripSource.PROVIDER)
+    ) == (DELAYED_ARRIVAL, TripStatus.SCHEDULED, TripSource.PROVIDER)
     (row,) = await audit_rows(db_session, event.id)
-    assert row.details["changed_fields"] == ["estimated_arrival"]
+    assert row.details["changed_fields"] == ["scheduled_arrival"]
     (notification,) = await trip_changed_of(db_session, event.id)
     assert notification.trip_id == trip.id
 
@@ -454,16 +517,8 @@ async def test_manual_source_flips_to_provider_without_data_change(
     db_session: AsyncSession, event: Event
 ) -> None:
     """Совпавшие данные не создают сообщение, но источник всё равно становится provider."""
-    trip = await provider_trip(
-        db_session,
-        event,
-        source=TripSource.MANUAL,
-        estimated_arrival=DELAYED_ARRIVAL,
-        status=TripStatus.DELAYED,
-    )
-    provider = FakeProvider(
-        {"ref-1": flight_info(estimated_arrival=DELAYED_ARRIVAL, status=TripStatus.DELAYED)}
-    )
+    trip = await provider_trip(db_session, event, source=TripSource.MANUAL)
+    provider = FakeProvider({"ref-1": trip_info()})
 
     assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
 
@@ -491,7 +546,7 @@ async def test_poll_shift_then_worker_excludes_changed_member(
     waiting = await make_application(db_session, event_id=event.id, trip_id=other_trip.id)
     assert await match_application(db_session, waiting) is not None
 
-    provider = FakeProvider({"ref-1": flight_info(estimated_arrival=SHIFTED_ARRIVAL)})
+    provider = FakeProvider({"ref-1": trip_info(scheduled_arrival=SHIFTED_ARRIVAL)})
     assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
 
     # опрос состав не пересчитывает: только задание, это дело воркера
@@ -531,6 +586,92 @@ async def test_poll_shift_then_worker_excludes_changed_member(
     assert left[0].job_id == job.id  # записи воркера помечены заданием
 
 
+# ---------------------------------------------------------------- бюджет запросов
+
+
+async def budget_trips(db_session: AsyncSession, event: Event) -> list[Trip]:
+    """Два provider-рейса далеко впереди: оба дью при NOW и на следующие сутки."""
+    departure = datetime(2026, 11, 20, 5, 0, tzinfo=UTC)
+    arrival = datetime(2026, 11, 20, 8, 0, tzinfo=UTC)
+    old_updated = datetime(2026, 11, 11, 22, 0, tzinfo=UTC)
+    return [
+        await provider_trip(
+            db_session,
+            event,
+            number="SU1000",
+            provider_ref="ref-1",
+            scheduled_departure=departure,
+            scheduled_arrival=arrival,
+            updated_at=old_updated,
+        ),
+        await provider_trip(
+            db_session,
+            event,
+            number="SU1001",
+            provider_ref="ref-2",
+            scheduled_departure=departure + timedelta(hours=2),
+            scheduled_arrival=arrival + timedelta(hours=2),
+            updated_at=old_updated,
+        ),
+    ]
+
+
+def budget_provider() -> FakeProvider:
+    departure = datetime(2026, 11, 20, 5, 0, tzinfo=UTC)
+    arrival = datetime(2026, 11, 20, 8, 0, tzinfo=UTC)
+    return FakeProvider(
+        {
+            "ref-1": trip_info(
+                number="SU1000",
+                scheduled_departure=departure,
+                scheduled_arrival=arrival,
+            ),
+            "ref-2": trip_info(
+                provider_ref="ref-2",
+                number="SU1001",
+                scheduled_departure=departure + timedelta(hours=2),
+                scheduled_arrival=arrival + timedelta(hours=2),
+            ),
+        }
+    )
+
+
+async def test_budget_limits_requests_per_scan(db_session: AsyncSession, event: Event) -> None:
+    await budget_trips(db_session, event)
+    provider = budget_provider()
+
+    assert (
+        await poll_due_trips(shared_session_factory(db_session), provider, now=NOW, budget=1) == 1
+    )
+    assert len(provider.refresh_calls) == 1
+
+
+async def test_zero_budget_disables_polling(db_session: AsyncSession, event: Event) -> None:
+    await budget_trips(db_session, event)
+    provider = budget_provider()
+
+    assert (
+        await poll_due_trips(shared_session_factory(db_session), provider, now=NOW, budget=0) == 0
+    )
+    assert provider.refresh_calls == []
+
+
+async def test_budget_resets_on_next_utc_day(db_session: AsyncSession, event: Event) -> None:
+    await budget_trips(db_session, event)
+    provider = budget_provider()
+    factory = shared_session_factory(db_session)
+    next_day = NOW + timedelta(days=1)
+
+    assert await poll_due_trips(factory, provider, now=NOW, budget=1) == 1
+    assert len(provider.refresh_calls) == 1
+    # тот же день: бюджет исчерпан, новых запросов нет
+    assert await poll_due_trips(factory, provider, now=NOW, budget=1) == 0
+    assert len(provider.refresh_calls) == 1
+    # следующие сутки UTC: счётчик начинается заново
+    assert await poll_due_trips(factory, provider, now=next_day, budget=1) == 1
+    assert len(provider.refresh_calls) == 2
+
+
 # ---------------------------------------------------------------- подключение в run
 
 
@@ -554,7 +695,7 @@ def _install_empty_queues(monkeypatch: pytest.MonkeyPatch) -> object:
     return factory
 
 
-async def test_worker_scans_flights_on_first_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_worker_scans_trips_on_first_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     factory = _install_empty_queues(monkeypatch)
     provider = _StubProvider()
     scanned = asyncio.Event()
@@ -568,7 +709,7 @@ async def test_worker_scans_flights_on_first_pass(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(worker, "poll_due_trips", fake_poll)
     stop = asyncio.Event()
     task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=60, flight_provider_factory=lambda: provider)
+        worker.run(stop, poll_interval=60, provider_factory=lambda: provider)
     )
 
     await asyncio.wait_for(scanned.wait(), TIMEOUT)
@@ -578,7 +719,7 @@ async def test_worker_scans_flights_on_first_pass(monkeypatch: pytest.MonkeyPatc
     assert seen == [(factory, provider)]
 
 
-async def test_worker_without_token_does_not_scan(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_worker_without_key_does_not_scan(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_empty_queues(monkeypatch)
     factories: list[bool] = []
     polls: list[object] = []
@@ -593,9 +734,7 @@ async def test_worker_without_token_does_not_scan(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(worker, "poll_due_trips", fake_poll)
     stop = asyncio.Event()
-    task = asyncio.ensure_future(
-        worker.run(stop, poll_interval=0.01, flight_provider_factory=factory)
-    )
+    task = asyncio.ensure_future(worker.run(stop, poll_interval=0.01, provider_factory=factory))
 
     await asyncio.sleep(0.1)
     stop.set()

@@ -7,9 +7,9 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.models import Application, Base
+from app.models import Application, Base, Location, Trip, TripSource
 from tests.db import alembic_config, migrate_from_scratch
-from tests.factories import make_application, make_audit_log
+from tests.factories import make_application, make_audit_log, make_event, make_trip
 
 
 def _diff(connection: Connection) -> list[object]:
@@ -34,6 +34,66 @@ async def test_downgrade_base_then_upgrade_head(
         async with db_engine.connect() as connection:
             tables = await connection.run_sync(lambda c: inspect(c).get_table_names())
         assert tables == ["alembic_version"]
+    finally:
+        await asyncio.to_thread(migrate_from_scratch, migrated_database)
+        await db_engine.dispose()
+
+
+async def _location_columns(engine: AsyncEngine) -> set[str]:
+    async with engine.connect() as connection:
+        columns = await connection.run_sync(lambda c: inspect(c).get_columns("locations"))
+    return {column["name"] for column in columns}
+
+
+async def test_provider_code_and_legacy_provider_trips(
+    db_engine: AsyncEngine, migrated_database: str
+) -> None:
+    # Given: ids аэропортов нужны до отката, пока модель Location ещё совпадает со схемой
+    async with AsyncSession(db_engine) as session:
+        departure_id = await session.scalar(select(Location.id).where(Location.code == "SVX"))
+        arrival_id = await session.scalar(select(Location.id).where(Location.code == "SVO"))
+    assert departure_id is not None
+    assert arrival_id is not None
+
+    await asyncio.to_thread(command.downgrade, alembic_config(), "0007")
+    await db_engine.dispose()
+    try:
+        # Then: на 0007 новой колонки нет
+        assert "provider_code" not in await _location_columns(db_engine)
+
+        # Given: старый рейс AeroAPI и ручной рейс
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            event = await make_event(session)
+            provider_trip = await make_trip(
+                session,
+                event_id=event.id,
+                departure_location_id=departure_id,
+                arrival_location_id=arrival_id,
+                source=TripSource.PROVIDER,
+                provider_ref="aeroapi-uid",
+            )
+            manual_trip = await make_trip(
+                session,
+                event_id=event.id,
+                departure_location_id=departure_id,
+                arrival_location_id=arrival_id,
+            )
+            provider_id, manual_id = provider_trip.id, manual_trip.id
+            await session.commit()
+
+        # When: upgrade head
+        await asyncio.to_thread(command.upgrade, alembic_config(), "head")
+        await db_engine.dispose()
+
+        # Then: колонка появилась, рейс поставщика стал ручным, provider_ref очищен
+        assert "provider_code" in await _location_columns(db_engine)
+        async with AsyncSession(db_engine) as session:
+            provider = await session.get(Trip, provider_id)
+            manual = await session.get(Trip, manual_id)
+            assert provider is not None
+            assert manual is not None
+            assert (provider.source, provider.provider_ref) == (TripSource.MANUAL, None)
+            assert (manual.source, manual.provider_ref) == (TripSource.MANUAL, None)
     finally:
         await asyncio.to_thread(migrate_from_scratch, migrated_database)
         await db_engine.dispose()

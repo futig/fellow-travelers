@@ -173,6 +173,16 @@ async def _resolve_locations(
     return departure, arrival
 
 
+async def resolve_locations(
+    session: AsyncSession,
+    mode: TransportMode,
+    departure_id: uuid.UUID,
+    arrival_id: uuid.UUID,
+) -> tuple[Location, Location]:
+    """Публичная обёртка: точки рейса по виду транспорта, ошибки — как у ручных рейсов."""
+    return await _resolve_locations(session, mode, departure_id, arrival_id)
+
+
 def _checked_number(number: str, mode: TransportMode) -> str:
     """Проверяет формат номера по виду транспорта и возвращает нормализованный номер."""
     if not trip_number_re(mode).fullmatch(number):
