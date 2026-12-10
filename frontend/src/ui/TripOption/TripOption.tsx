@@ -1,14 +1,12 @@
-import type { components } from '../../api/schema';
+import type { TripCard } from '../../api/types';
 import { arrivalDayShift, formatDayMonth, formatTime } from '../../lib/datetime';
 import { formatTripNumber, tripModeIcon } from '../../lib/trip';
 import { Icon } from '../Icon/Icon';
 import { Option } from '../Option/Option';
 import styles from './TripOption.module.css';
 
-type Trip = components['schemas']['Trip'];
-
 interface Props {
-  trip: Trip;
+  trip: TripCard;
   onClick?: () => void;
   disabled?: boolean;
   /** Добавить к номеру дату отправления («SU 1148 · 22 августа») — для списков рейсов на разные дни. */
@@ -16,7 +14,7 @@ interface Props {
 }
 
 /** Строка маршрута «06:40 SVO → 10:40 GDZ» (+1 при прибытии на следующие сутки). */
-export function tripRoute(trip: Trip): string {
+export function tripRoute(trip: TripCard): string {
   const dep = trip.departure_location;
   const arr = trip.arrival_location;
   const shift = arrivalDayShift(

@@ -14,18 +14,20 @@ import {
 } from './admin';
 import { upsertMyApplication } from './applications';
 import { ApiError, NoInitDataError, shouldRetry, toApiError } from './errors';
-import { searchFlights } from './flights';
 import {
   useCreateAdminTransfer,
   useDeleteTrip,
   useJoin,
   useLocations,
   useMarkAdminApplicationDeparted,
+  useSaveProviderTrip,
+  useSearchProviderTrips,
   useUpdateEvent,
   useUpsertApplication,
 } from './hooks';
 import { queryKeys } from './keys';
 import { fetchMyTrip } from './myTrip';
+import { saveProviderTrip, searchProviderTrips, type ProviderTripSearchParams } from './tripSearch';
 import { deleteTrip } from './trips';
 import type { Application } from './types';
 
@@ -177,13 +179,61 @@ describe('API-функции', () => {
     });
   });
 
-  it('searchFlights: номер и дата уходят в query', async () => {
+  it('searchProviderTrips: маршрут и дата уходят в query, пустой номер не отправляется', async () => {
     api.GET.mockResolvedValue(ok([]));
-    await searchFlights(EVENT_ID, 'SU 1148', '2026-08-22');
-    expect(api.GET).toHaveBeenCalledWith('/flights/search', {
+    await searchProviderTrips(EVENT_ID, {
+      mode: 'flight',
+      departure_location_id: 'dep',
+      arrival_location_id: 'arr',
+      date: '2026-08-22',
+    });
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/trips/search', {
       params: {
-        query: { event_id: EVENT_ID, number: 'SU 1148', date: '2026-08-22' },
+        path: { event_id: EVENT_ID },
+        query: {
+          mode: 'flight',
+          departure_location_id: 'dep',
+          arrival_location_id: 'arr',
+          date: '2026-08-22',
+        },
       },
+    });
+    await searchProviderTrips(EVENT_ID, {
+      mode: 'train',
+      departure_location_id: 'dep',
+      arrival_location_id: 'arr',
+      date: '2026-08-22',
+      number: ' 001А ',
+    });
+    expect(api.GET).toHaveBeenLastCalledWith('/events/{event_id}/trips/search', {
+      params: {
+        path: { event_id: EVENT_ID },
+        query: {
+          mode: 'train',
+          departure_location_id: 'dep',
+          arrival_location_id: 'arr',
+          date: '2026-08-22',
+          number: '001А',
+        },
+      },
+    });
+  });
+
+  it('saveProviderTrip: тело ProviderTripInput, путь с event_id', async () => {
+    api.POST.mockResolvedValue(ok(makeTrip(), 201));
+    const input = {
+      mode: 'flight' as const,
+      provider_ref: 'thread-1',
+      number: 'SU1234',
+      departure_location_id: 'dep',
+      arrival_location_id: 'arr',
+      date: '2026-08-22',
+    };
+    const trip = await saveProviderTrip(EVENT_ID, input);
+    expect(trip).toEqual(makeTrip());
+    expect(api.POST).toHaveBeenCalledWith('/events/{event_id}/trips/provider', {
+      params: { path: { event_id: EVENT_ID } },
+      body: input,
     });
   });
 
@@ -272,6 +322,52 @@ describe('хуки', () => {
     });
     const { result } = renderHook(() => useDeleteTrip(EVENT_ID), { wrapper });
     await act(() => result.current.mutateAsync('t1'));
+    expect(invalidatedKeys(spy)).toEqual([
+      queryKeys.trips(EVENT_ID),
+      queryKeys.myApplication(EVENT_ID),
+      queryKeys.myTrip(EVENT_ID),
+      queryKeys.admin(EVENT_ID),
+    ]);
+  });
+
+  it('useSearchProviderTrips: enabled false — запроса нет, затем маршрут и дата уходят в API', async () => {
+    const { wrapper } = setup();
+    api.GET.mockResolvedValue(ok([]));
+    const params: ProviderTripSearchParams = {
+      mode: 'flight',
+      departure_location_id: 'dep',
+      arrival_location_id: 'arr',
+      date: '2026-08-22',
+    };
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useSearchProviderTrips(EVENT_ID, params, { enabled }),
+      { wrapper, initialProps: { enabled: false } },
+    );
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(api.GET).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith('/events/{event_id}/trips/search', {
+      params: { path: { event_id: EVENT_ID }, query: params },
+    });
+  });
+
+  it('useSaveProviderTrip: сохраняет рейс и инвалидирует рейсы, заявку, поездку, админку', async () => {
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    api.POST.mockResolvedValue(ok(makeTrip(), 201));
+    const { result } = renderHook(() => useSaveProviderTrip(EVENT_ID), { wrapper });
+    await act(() =>
+      result.current.mutateAsync({
+        mode: 'flight',
+        provider_ref: 'thread-1',
+        number: 'SU1234',
+        departure_location_id: 'dep',
+        arrival_location_id: 'arr',
+        date: '2026-08-22',
+      }),
+    );
     expect(invalidatedKeys(spy)).toEqual([
       queryKeys.trips(EVENT_ID),
       queryKeys.myApplication(EVENT_ID),

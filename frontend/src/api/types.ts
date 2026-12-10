@@ -12,9 +12,14 @@ export type Invite = Schemas['Invite'];
 export type InvitePreview = Schemas['InvitePreview'];
 export type Location = Schemas['Location'];
 export type LocationKind = Schemas['LocationKind'];
+export type TransportMode = Schemas['TransportMode'];
 export type Trip = Schemas['Trip'];
 export type TripInput = Schemas['TripInput'];
 export type TripUpdate = Schemas['TripUpdate'];
+export type ProviderTrip = Schemas['ProviderTrip'];
+export type ProviderTripInput = Schemas['ProviderTripInput'];
+/** Рейс для карточек: сохранённый в группе (`Trip`) или найденный у поставщика (`ProviderTrip`). */
+export type TripCard = Trip | ProviderTrip;
 export type Application = Schemas['Application'];
 export type ApplicationInput = Schemas['ApplicationInput'];
 export type ApplicationStatus = Schemas['ApplicationStatus'];

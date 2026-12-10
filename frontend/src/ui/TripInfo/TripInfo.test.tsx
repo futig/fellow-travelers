@@ -15,14 +15,19 @@ describe('TripInfo', () => {
     expect(screen.getByText('Москва, SVO')).toBeInTheDocument();
     expect(screen.getByText('● По расписанию')).toBeInTheDocument();
     expect(screen.getByText(/Расписание внесено организатором/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Яндекс.Расписания' })).not.toBeInTheDocument();
     expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
     expect(document.querySelector('.lucide-plane')).not.toBeNull();
   });
 
-  it('данные поставщика отмечены и содержат время обновления', () => {
+  it('данные поставщика: ссылка на Яндекс.Расписания и время обновления', () => {
     render(<TripInfo trip={makeTrip({ source: 'provider' })} />);
-    expect(screen.getByText(/Данные поставщика/)).toBeInTheDocument();
+    expect(screen.getByText(/Данные предоставлены сервисом/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Яндекс.Расписания' });
+    expect(link).toHaveAttribute('href', 'https://rasp.yandex.ru/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
   });
 

@@ -13,7 +13,7 @@ import { ProfileForm } from '../Profile/Profile';
 import styles from './ApplicationWizard.module.css';
 import { BaggageCountStep, BaggageStep, CompanionStep, WaitStep } from './ChoiceSteps';
 import { applyCompanionChoice, draftFromApplication, draftToInput, type Draft } from './draft';
-import { TripStep, type NumberQuery, type TripView } from './TripStep';
+import { TripStep, type ProviderQuery, type TripView } from './TripStep';
 import { ReviewStep, type ReviewSection, type SubmitError } from './ReviewStep';
 import { WizardHeader } from './WizardHeader';
 
@@ -31,7 +31,7 @@ interface WizardState {
   /** Пройденные экраны; «Назад» снимает верхний, с последнего — выход из мастера. */
   stack: View[];
   draft: Draft;
-  query: NumberQuery;
+  query: ProviderQuery;
   /** Сообщение на текущем экране (PHONE_REQUIRED, недоступный рейс). */
   notice: string | null;
 }
@@ -62,7 +62,7 @@ function initialState(
   return {
     stack: [reviewReady ? { name: 'review' } : { name: 'profile' }],
     draft,
-    query: { number: '', date: '' },
+    query: { mode: 'flight', departure: null, arrival: null, date: '', number: '' },
     notice: null,
   };
 }
@@ -188,8 +188,8 @@ export function ApplicationWizard() {
 
     case 'cities':
     case 'city':
-    case 'number':
     case 'search':
+    case 'results':
       return (
         <TripStep
           eventId={eventId}

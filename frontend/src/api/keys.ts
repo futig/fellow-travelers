@@ -1,5 +1,6 @@
 import type { BoardFilters, ParticipantsFilters } from './admin';
 import { meQueryKey } from './me';
+import type { ProviderTripSearchParams } from './tripSearch';
 import type { LocationKind } from './types';
 
 /** Ключи запросов TanStack Query — только отсюда. Всё про группу — под префиксом `['events', id]`. */
@@ -19,8 +20,17 @@ export const queryKeys = {
   adminBoard: (eventId: string, filters: BoardFilters = {}) =>
     ['events', eventId, 'admin', 'board', filters] as const,
   adminHistory: (eventId: string) => ['events', eventId, 'admin', 'history'] as const,
-  flightSearch: (eventId: string, number: string, date: string) =>
-    ['events', eventId, 'flights', number.replace(/\s+/g, '').toUpperCase(), date] as const,
+  providerTripSearch: (eventId: string, params: ProviderTripSearchParams) =>
+    [
+      'events',
+      eventId,
+      'provider-trips',
+      params.mode,
+      params.departure_location_id,
+      params.arrival_location_id,
+      params.date,
+      params.number ?? '',
+    ] as const,
   invitePreview: (code: string) => ['invites', code.toUpperCase()] as const,
   locations: (q: string, kind: LocationKind) => ['locations', q, kind] as const,
 };

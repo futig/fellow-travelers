@@ -1,5 +1,5 @@
 import { Pencil } from 'lucide-react';
-import type { components } from '../../api/schema';
+import type { TripCard } from '../../api/types';
 import {
   arrivalDayShift,
   formatDayMonth,
@@ -18,10 +18,8 @@ import {
 import { Icon } from '../Icon/Icon';
 import styles from './TripInfo.module.css';
 
-type Trip = components['schemas']['Trip'];
-
 interface Props {
-  trip: Trip;
+  trip: TripCard;
   /** Число чемоданов в строке даты; не передано — не показываем. */
   baggageCount?: number;
   /** Без собственной карточки — когда TripInfo вставляется в другую белую карточку. */
@@ -34,17 +32,17 @@ interface Props {
 type Tone = 'success' | 'error' | 'accent';
 
 /** Сдвиг расчётного прибытия относительно планового в мс; 0, если расчётного нет. */
-function arrivalDiffMs(trip: Trip): number {
+function arrivalDiffMs(trip: TripCard): number {
   if (!trip.estimated_arrival) return 0;
   return new Date(trip.estimated_arrival).getTime() - new Date(trip.scheduled_arrival).getTime();
 }
 
 /** Рейс задержан: статус `delayed` или расчётное прибытие позже планового. */
-export function isTripDelayed(trip: Trip): boolean {
+export function isTripDelayed(trip: TripCard): boolean {
   return trip.status === 'delayed' || arrivalDiffMs(trip) > 0;
 }
 
-function tripStatus(trip: Trip): { text: string; tone: Tone } | null {
+function tripStatus(trip: TripCard): { text: string; tone: Tone } | null {
   // Итоговые статусы важнее сравнения расчётного и планового времени.
   if (trip.status === 'cancelled')
     return { text: tripStatusLabel('cancelled', trip.mode), tone: 'error' };
@@ -139,8 +137,17 @@ export function TripInfo({ trip, baggageCount, bare = false, onEdit, editLabel }
 
       {status && <p className={`${styles.status} ${styles[status.tone]}`}>● {status.text}</p>}
       <p className={styles.source}>
-        {trip.source === 'manual' ? 'Расписание внесено организатором' : 'Данные поставщика'} ·
-        обновлено {formatDayMonthTime(trip.updated_at, arr.timezone)}
+        {trip.source === 'manual' ? (
+          'Расписание внесено организатором'
+        ) : (
+          <>
+            Данные предоставлены сервисом{' '}
+            <a href="https://rasp.yandex.ru/" target="_blank" rel="noopener noreferrer">
+              Яндекс.Расписания
+            </a>
+          </>
+        )}{' '}
+        · обновлено {formatDayMonthTime(trip.updated_at, arr.timezone)}
       </p>
     </section>
   );

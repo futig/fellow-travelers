@@ -153,6 +153,10 @@
   color: var(--text-pale);
 }
 
+.source a {
+  color: var(--text-accent);
+}
+
 .srOnly {
   position: absolute;
   width: 1px;

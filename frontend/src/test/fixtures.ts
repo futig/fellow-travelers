@@ -77,6 +77,27 @@ export function makeTrainTrip(overrides: Partial<Trip> = {}): Trip {
   });
 }
 
+type ProviderTrip = components['schemas']['ProviderTrip'];
+
+/** Рейс поставщика (ещё не сохранён в группе): те же поля, что у `Trip`, кроме id и event_id. */
+export function makeProviderTrip(overrides: Partial<ProviderTrip> = {}): ProviderTrip {
+  return {
+    provider_ref: 'yandex-thread-svo-gdz',
+    mode: 'flight',
+    number: 'SU1148',
+    departure_location: SVO,
+    arrival_location: GDZ,
+    scheduled_departure: '2026-08-22T08:40:00+03:00',
+    scheduled_arrival: '2026-08-22T12:25:00+03:00',
+    estimated_arrival: null,
+    effective_arrival: '2026-08-22T12:25:00+03:00',
+    status: 'scheduled',
+    source: 'provider',
+    updated_at: '2026-08-01T10:00:00+00:00',
+    ...overrides,
+  };
+}
+
 export function makeContact(overrides: Partial<Contact> = {}): Contact {
   return {
     user_id: '55555555-5555-4555-8555-555555555555',

@@ -6,7 +6,6 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
-import { useEffect } from 'react';
 import {
   createAdminTransfer,
   fetchAdminBoard,
@@ -28,12 +27,12 @@ import {
   upsertMyApplication,
 } from './applications';
 import { createEvent, fetchEvent, fetchMyEvents, updateEvent } from './events';
-import { searchFlights } from './flights';
 import { fetchEventInvite, fetchInvitePreview, joinByInvite } from './invites';
 import { queryKeys } from './keys';
 import { searchLocations } from './locations';
 import { fetchMe } from './me';
 import { fetchMyTrip } from './myTrip';
+import { searchProviderTrips, saveProviderTrip, type ProviderTripSearchParams } from './tripSearch';
 import { createTrip, deleteTrip, fetchEventTrips, updateTrip } from './trips';
 import type {
   Application,
@@ -44,6 +43,7 @@ import type {
   HistoryPage,
   LocationKind,
   MarksInput,
+  ProviderTripInput,
   Transfer,
   TripInput,
   TripUpdate,
@@ -100,35 +100,26 @@ export function useTrips(eventId: string) {
 }
 
 /**
- * Поиск рейса у поставщика (CAP-05). Запрос — только на экране результатов.
- * Найденное поставщик сохраняет в группу: обновляем список рейсов и всё, где рейс встроен.
+ * Поиск рейсов и поездов у поставщика по маршруту и дате (CAP-05). Запрос — только
+ * на экране результатов; результат не сохраняется, пока пользователь не выберет рейс.
  */
-export function useSearchFlights(
+export function useSearchProviderTrips(
   eventId: string,
-  number: string,
-  date: string,
+  params: ProviderTripSearchParams,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
-  const client = useQueryClient();
-  const query = useQuery({
-    queryKey: queryKeys.flightSearch(eventId, number, date),
-    queryFn: () => searchFlights(eventId, number, date),
-    enabled: enabled && number.trim() !== '' && date !== '',
-    // Поставщик может быть недоступен: повтор не ускорит ответ, показываем ручные рейсы сразу.
+  return useQuery({
+    queryKey: queryKeys.providerTripSearch(eventId, params),
+    queryFn: () => searchProviderTrips(eventId, params),
+    enabled:
+      enabled &&
+      params.departure_location_id !== '' &&
+      params.arrival_location_id !== '' &&
+      params.date !== '',
+    // Поставщик может быть недоступен: повтор не ускорит ответ, показываем ошибку сразу.
     retry: false,
     staleTime: 5 * 60_000,
   });
-  useEffect(() => {
-    if (!query.data) return;
-    void invalidate(client, [
-      queryKeys.trips(eventId),
-      queryKeys.myApplication(eventId),
-      queryKeys.myTrip(eventId),
-      queryKeys.myEvents,
-      queryKeys.admin(eventId),
-    ]);
-  }, [client, eventId, query.data]);
-  return query;
 }
 
 export function useMyApplication(eventId: string) {
@@ -315,6 +306,15 @@ export function useDeleteTrip(eventId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (tripId: string) => deleteTrip(tripId),
+    onSuccess: () => afterTripsChange(client, eventId),
+  });
+}
+
+/** Сохранить выбранный рейс поставщика в группу: обновляем рейсы и всё, где рейс встроен. */
+export function useSaveProviderTrip(eventId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ProviderTripInput) => saveProviderTrip(eventId, input),
     onSuccess: () => afterTripsChange(client, eventId),
   });
 }

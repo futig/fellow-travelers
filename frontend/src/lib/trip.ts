@@ -48,11 +48,6 @@ export function tripNumberPattern(mode: TripMode): RegExp {
   return mode === 'flight' ? FLIGHT_NUMBER_RE : TRAIN_NUMBER_RE;
 }
 
-/** Похоже на номер поезда (цифры 3–4 и необязательная буква) — поставщика для такого не спрашиваем. */
-export function isTrainTripNumber(value: string): boolean {
-  return TRAIN_NUMBER_RE.test(value.trim());
-}
-
 /** Пример номера для placeholder и подсказки. */
 export function tripNumberPlaceholder(mode: TripMode): string {
   return mode === 'flight' ? 'SU 1148' : '001А';

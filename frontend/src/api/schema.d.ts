@@ -185,6 +185,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events/{event_id}/trips/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Поиск самолётов и поездов у поставщика по маршруту и дате (CAP-05)
+         * @description Расписание Яндекс.Расписаний. Результаты не сохраняются в группу: выбранный рейс
+         *     сохраняется через `POST /events/{event_id}/trips/provider`. Номер — необязательный
+         *     фильтр. Для `flight` обе точки — аэропорты, для `train` — вокзалы.
+         */
+        get: operations["searchProviderTrips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events/{event_id}/trips/provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Сохранить выбранный рейс поставщика в группу (CAP-05)
+         * @description Повторно запрашивает расписание у поставщика и сохраняет выбранный рейс.
+         *     Повторное сохранение обновляет существующий рейс группы, а не создаёт дубль.
+         */
+        post: operations["saveProviderTrip"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trips/{trip_id}": {
         parameters: {
             query?: never;
@@ -209,23 +256,6 @@ export interface paths {
          *     и снова ищет попутчиков. Ответ отражает только рейс.
          */
         patch: operations["updateTrip"];
-        trace?: never;
-    };
-    "/flights/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Поиск авиарейса у поставщика по номеру и дате */
-        get: operations["searchFlights"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/events/{event_id}/my-application": {
@@ -512,7 +542,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "PHONE_REQUIRED" | "NOT_FOUND" | "INVITE_NOT_FOUND" | "JOIN_CLOSED" | "APPLICATION_LOCKED" | "ALREADY_DEPARTED" | "CAPACITY_EXCEEDED" | "TRIP_IN_USE" | "INCOMPATIBLE_TRANSFER" | "FLIGHT_PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR";
+                code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "PHONE_REQUIRED" | "NOT_FOUND" | "INVITE_NOT_FOUND" | "JOIN_CLOSED" | "APPLICATION_LOCKED" | "ALREADY_DEPARTED" | "CAPACITY_EXCEEDED" | "TRIP_IN_USE" | "INCOMPATIBLE_TRANSFER" | "TRIP_NOT_FOUND" | "TRIP_PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR";
                 message: string;
                 details: {
                     fields?: {
@@ -677,11 +707,16 @@ export interface components {
             timezone: string;
         };
         /**
-         * @description flight — самолёт, train — поезд (ручной рейс, без поиска у поставщика)
+         * @description flight — самолёт, train — поезд (и ручной рейс, и поиск у поставщика)
          * @enum {string}
          */
         TransportMode: "flight" | "train";
-        /** @enum {string} */
+        /**
+         * @description `scheduled`/`departed`/`landed` для рейсов поставщика выводятся из расписания
+         *     (Яндекс.Расписания не отдают фактические задержки и отмены). `delayed` и
+         *     `cancelled` — из live-данных, если поставщик их когда-нибудь начнёт отдавать.
+         * @enum {string}
+         */
         TripStatus: "scheduled" | "delayed" | "departed" | "landed" | "cancelled" | "unknown";
         TripInput: {
             mode: components["schemas"]["TransportMode"];
@@ -765,6 +800,50 @@ export interface components {
             source: "manual" | "provider";
             /** Format: date-time */
             updated_at: string;
+        };
+        /**
+         * @description Рейс из расписания поставщика, ещё не сохранённый в группе. Поля совпадают
+         *     с `Trip`, кроме `id` и `event_id`: фронт показывает его теми же карточками.
+         */
+        ProviderTrip: {
+            /** @description Идентификатор нитки у поставщика — для сохранения выбранного рейса */
+            provider_ref: string;
+            mode: components["schemas"]["TransportMode"];
+            /**
+             * @description Нормализованный номер: без пробелов, верхний регистр; у поезда — например 001А
+             * @example SU1234
+             */
+            number: string;
+            departure_location: components["schemas"]["Location"];
+            arrival_location: components["schemas"]["Location"];
+            /** Format: date-time */
+            scheduled_departure: string;
+            /** Format: date-time */
+            scheduled_arrival: string;
+            /** Format: date-time */
+            estimated_arrival: string | null;
+            /** Format: date-time */
+            effective_arrival: string;
+            status: components["schemas"]["TripStatus"];
+            /** @enum {string} */
+            source: "provider";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ProviderTripInput: {
+            mode: components["schemas"]["TransportMode"];
+            provider_ref: string;
+            /** @description Номер из результата поиска; проверяется по ответу поставщика */
+            number: string;
+            /** Format: uuid */
+            departure_location_id: string;
+            /** Format: uuid */
+            arrival_location_id: string;
+            /**
+             * Format: date
+             * @description Дата отправления в таймзоне точки отправления (как в поиске)
+             */
+            date: string;
         };
         /** @enum {string} */
         ApplicationStatus: "searching" | "assigned" | "solo" | "cancelled";
@@ -997,7 +1076,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description FLIGHT_PROVIDER_UNAVAILABLE */
+        /** @description TRIP_PROVIDER_UNAVAILABLE */
         ServiceUnavailable: {
             headers: {
                 [name: string]: unknown;
@@ -1314,6 +1393,72 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    searchProviderTrips: {
+        parameters: {
+            query: {
+                mode: components["schemas"]["TransportMode"];
+                departure_location_id: string;
+                arrival_location_id: string;
+                /** @description Дата отправления в таймзоне точки отправления */
+                date: string;
+                /** @description Номер рейса или поезда; без него — все рейсы маршрута на дату */
+                number?: string;
+            };
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Рейсы поставщика (ещё не сохранены в группе) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTrip"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    saveProviderTrip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: components["parameters"]["EventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderTripInput"];
+            };
+        };
+        responses: {
+            /** @description Рейс сохранён в группе */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Trip"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     deleteTrip: {
         parameters: {
             query?: never;
@@ -1367,36 +1512,6 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
-        };
-    };
-    searchFlights: {
-        parameters: {
-            query: {
-                event_id: string;
-                number: string;
-                /** @description Дата вылета в таймзоне аэропорта вылета (уточняется — см. docs, «Поставщик и обновление») */
-                date: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Найденные рейсы (уже сохранены в группе, можно сразу выбрать в заявке) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Trip"][];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["ValidationError"];
-            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getMyApplication: {

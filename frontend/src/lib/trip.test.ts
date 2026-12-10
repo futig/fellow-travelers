@@ -11,7 +11,6 @@ import {
   estimatedArrivalHint,
   estimatedArrivalLabel,
   formatTripNumber,
-  isTrainTripNumber,
   locationKindForMode,
   locationKindIcon,
   locationSearchPlaceholder,
@@ -103,12 +102,6 @@ describe('trip number helpers', () => {
     expect(tripNumberPlaceholder('flight')).toBe('SU 1148');
     expect(tripNumberPlaceholder('train')).toBe('001А');
     expect(tripNumberError('train')).toBe('Номер поезда — например, 001А');
-  });
-
-  it('isTrainTripNumber отличает поездной номер от авиарейса', () => {
-    expect(isTrainTripNumber('001А')).toBe(true);
-    expect(isTrainTripNumber('724')).toBe(true);
-    expect(isTrainTripNumber('SU1148')).toBe(false);
   });
 });
 
