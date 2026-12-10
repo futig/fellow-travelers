@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.models import Application as ApplicationModel
 from app.models import Transfer as TransferModel
-from app.models import TransferStatus
+from app.models import TransferStatus, TransportMode
 from app.schemas.user import Contact
 from app.timezones import to_local
 
@@ -25,6 +25,7 @@ class TransferMember(BaseModel):
     contact: Contact
     passengers: Literal[1, 2]
     baggage_count: int
+    trip_mode: TransportMode
     trip_number: str
     effective_arrival: datetime
     at_meeting_point: bool
@@ -44,6 +45,7 @@ class TransferMember(BaseModel):
             contact=Contact.from_user(user),
             passengers=2 if application.with_companion else 1,
             baggage_count=application.baggage_count,
+            trip_mode=trip.mode,
             trip_number=trip.number,
             effective_arrival=to_local(trip.effective_arrival, trip.arrival_location.timezone),
             at_meeting_point=application.at_meeting_point,

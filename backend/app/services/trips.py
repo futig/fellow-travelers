@@ -20,7 +20,13 @@ from app.models import (
     TripSource,
     User,
 )
-from app.schemas.trip import TripInput, TripUpdate, normalize_number
+from app.schemas.trip import (
+    TripInput,
+    TripUpdate,
+    normalize_trip_number,
+    trip_number_error,
+    trip_number_re,
+)
 from app.services.access import get_event_for_member
 from app.services.audit import Actor, iso, record
 from app.services.jobs import enqueue_reconcile
@@ -32,11 +38,28 @@ _UNIQUE_VIOLATION = "23505"
 _FOREIGN_KEY_VIOLATION = "23503"
 _UNIQUE_TRIP = "uq_trips_event_mode_number_departure"
 
-LOCATION_NOT_FOUND = "Аэропорт не найден"
-SAME_AIRPORTS = "Аэропорты вылета и прилёта должны различаться"
-ARRIVAL_ORDER = "Прилёт должен быть позже вылета"
-ESTIMATED_ORDER = "Расчётное прибытие должно быть позже вылета"
 DUPLICATE_TRIP = "Такой рейс уже добавлен"
+
+_LOCATION_KIND_BY_MODE = {
+    TransportMode.FLIGHT: LocationKind.AIRPORT,
+    TransportMode.TRAIN: LocationKind.STATION,
+}
+_LOCATION_NOT_FOUND = {
+    LocationKind.AIRPORT: "Аэропорт не найден",
+    LocationKind.STATION: "Вокзал не найден",
+}
+_SAME_LOCATIONS = {
+    LocationKind.AIRPORT: "Аэропорты вылета и прилёта должны различаться",
+    LocationKind.STATION: "Вокзалы отправления и прибытия должны различаться",
+}
+_ARRIVAL_ORDER = {
+    TransportMode.FLIGHT: "Прилёт должен быть позже вылета",
+    TransportMode.TRAIN: "Прибытие должно быть позже отправления",
+}
+_ESTIMATED_ORDER = {
+    TransportMode.FLIGHT: "Расчётное прибытие должно быть позже вылета",
+    TransportMode.TRAIN: "Расчётное прибытие должно быть позже отправления",
+}
 
 _WITH_LOCATIONS = (selectinload(Trip.departure_location), selectinload(Trip.arrival_location))
 
@@ -119,46 +142,62 @@ async def get_trip_for_admin(session: AsyncSession, trip_id: uuid.UUID, user: Us
     return trip
 
 
-async def _find_airport(session: AsyncSession, location_id: uuid.UUID) -> Location | None:
+async def _find_location(
+    session: AsyncSession, location_id: uuid.UUID, kind: LocationKind
+) -> Location | None:
     location = await session.get(Location, location_id)
-    if location is None or location.kind != LocationKind.AIRPORT:
+    if location is None or location.kind != kind:
         return None
     return location
 
 
-async def _resolve_airports(
-    session: AsyncSession, departure_id: uuid.UUID, arrival_id: uuid.UUID
+async def _resolve_locations(
+    session: AsyncSession,
+    mode: TransportMode,
+    departure_id: uuid.UUID,
+    arrival_id: uuid.UUID,
 ) -> tuple[Location, Location]:
-    departure = await _find_airport(session, departure_id)
-    arrival = await _find_airport(session, arrival_id)
+    """Точки рейса по виду транспорта: аэропорты для полёта, вокзалы для поезда."""
+    kind = _LOCATION_KIND_BY_MODE[mode]
+    departure = await _find_location(session, departure_id, kind)
+    arrival = await _find_location(session, arrival_id, kind)
     errors: dict[str, str] = {}
     if departure is None:
-        errors["departure_location_id"] = LOCATION_NOT_FOUND
+        errors["departure_location_id"] = _LOCATION_NOT_FOUND[kind]
     if arrival is None:
-        errors["arrival_location_id"] = LOCATION_NOT_FOUND
+        errors["arrival_location_id"] = _LOCATION_NOT_FOUND[kind]
     if departure is None or arrival is None:
         raise _fields_error(errors)
     if departure.id == arrival.id:
-        raise _fields_error({"arrival_location_id": SAME_AIRPORTS})
+        raise _fields_error({"arrival_location_id": _SAME_LOCATIONS[kind]})
     return departure, arrival
 
 
-def _check_times(scheduled_departure: datetime, scheduled_arrival: datetime) -> None:
+def _checked_number(number: str, mode: TransportMode) -> str:
+    """Проверяет формат номера по виду транспорта и возвращает нормализованный номер."""
+    if not trip_number_re(mode).fullmatch(number):
+        raise _fields_error({"number": trip_number_error(mode)})
+    return normalize_trip_number(number, mode)
+
+
+def _check_times(
+    scheduled_departure: datetime, scheduled_arrival: datetime, mode: TransportMode
+) -> None:
     if scheduled_arrival <= scheduled_departure:
-        raise _fields_error({"scheduled_arrival": ARRIVAL_ORDER})
+        raise _fields_error({"scheduled_arrival": _ARRIVAL_ORDER[mode]})
 
 
 async def create_trip(session: AsyncSession, event: Event, data: TripInput) -> Trip:
-    departure, arrival = await _resolve_airports(
-        session, data.departure_location_id, data.arrival_location_id
+    departure, arrival = await _resolve_locations(
+        session, data.mode, data.departure_location_id, data.arrival_location_id
     )
     scheduled_departure = from_local_or_aware(data.scheduled_departure, departure.timezone)
     scheduled_arrival = from_local_or_aware(data.scheduled_arrival, arrival.timezone)
-    _check_times(scheduled_departure, scheduled_arrival)
+    _check_times(scheduled_departure, scheduled_arrival, data.mode)
     trip = Trip(
         event_id=event.id,
-        mode=TransportMode.FLIGHT,
-        number=normalize_number(data.number),
+        mode=data.mode,
+        number=_checked_number(data.number, data.mode),
         departure_location_id=departure.id,
         arrival_location_id=arrival.id,
         scheduled_departure=scheduled_departure,
@@ -180,9 +219,10 @@ async def create_trip(session: AsyncSession, event: Event, data: TripInput) -> T
 async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor: Actor) -> Trip:
     """Исправление рейса админом; в историю пишется, только если рейс действительно изменился.
 
+    Вид транспорта не меняется: номер проверяется по текущему `trip.mode`, точки — того же вида.
     Первым берётся `lock_event` группы, затем рейс перечитывается: роутер читал его до блокировки,
     и параллельная правка могла успеть раньше. Снимок «до» для истории берётся после перечитывания.
-    Если изменилось расчётное прибытие или аэропорт прилёта, в той же транзакции ставится задание
+    Если изменилось расчётное прибытие или точка прилёта, в той же транзакции ставится задание
     пересчёта трансферов: воркер исключит заявки, которым новое время не подходит, — и уведомление
     `trip_changed`: воркер сообщит участникам новое расчётное время. Ошибка валидации оставляет
     БД как была: ни правки, ни записи истории, ни задания, ни уведомления.
@@ -192,12 +232,13 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     changes = {name: getattr(data, name) for name in data.model_fields_set}
     before = {name: getattr(trip, name) for name in _AUDITED_FIELDS}
     arrival_before = trip.effective_arrival
-    departure, arrival = await _resolve_airports(
+    departure, arrival = await _resolve_locations(
         session,
+        trip.mode,
         changes.get("departure_location_id", trip.departure_location_id),
         changes.get("arrival_location_id", trip.arrival_location_id),
     )
-    # переданное время без смещения — в таймзоне итогового аэропорта; не переданное не трогаем
+    # переданное время без смещения — в таймзоне итоговой точки; не переданное не трогаем
     scheduled_departure = trip.scheduled_departure
     scheduled_arrival = trip.scheduled_arrival
     estimated_arrival = trip.estimated_arrival
@@ -210,9 +251,9 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     if "estimated_arrival" in changes:
         value = changes["estimated_arrival"]
         estimated_arrival = None if value is None else from_local_or_aware(value, arrival.timezone)
-    _check_times(scheduled_departure, scheduled_arrival)
+    _check_times(scheduled_departure, scheduled_arrival, trip.mode)
     if estimated_arrival is not None and estimated_arrival <= scheduled_departure:
-        raise _fields_error({"estimated_arrival": ESTIMATED_ORDER})
+        raise _fields_error({"estimated_arrival": _ESTIMATED_ORDER[trip.mode]})
 
     try:
         # правка внутри savepoint: begin_nested() сначала сбрасывает накопленное, и отказ БД
@@ -224,7 +265,7 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
             trip.scheduled_arrival = scheduled_arrival
             trip.estimated_arrival = estimated_arrival
             if "number" in changes:
-                trip.number = normalize_number(changes["number"])
+                trip.number = _checked_number(changes["number"], trip.mode)
             trip.source = TripSource.MANUAL
             await session.flush()
     except IntegrityError as exc:

@@ -33,11 +33,11 @@ _counter = itertools.count(1)
 _INVITE_ALPHABET = string.ascii_uppercase + string.digits
 
 
-async def get_location(session: AsyncSession, code: str) -> Location:
+async def get_location(
+    session: AsyncSession, code: str, kind: LocationKind = LocationKind.AIRPORT
+) -> Location:
     return (
-        await session.execute(
-            select(Location).where(Location.kind == LocationKind.AIRPORT, Location.code == code)
-        )
+        await session.execute(select(Location).where(Location.kind == kind, Location.code == code))
     ).scalar_one()
 
 

@@ -7,7 +7,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import event as sa_event
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.models import Event, User
+from app.models import Event, LocationKind, TransportMode, User
 from tests.api.conftest import USER_TELEGRAM_ID, auth_headers
 from tests.api.test_applications import (
     APP_PATH,
@@ -17,9 +17,11 @@ from tests.api.test_applications import (
     body,
     join,
     marks,
+    put_app,
     trip_at,
 )
 from tests.factories import (
+    get_location,
     make_application,
     make_event,
     make_membership,
@@ -163,6 +165,28 @@ async def test_two_members_see_same_transfer(
     assert other["departed_at"] is None
     assert other["at_meeting_point"] is False
     assert transfer["members"][0]["contact"]["username"] == "ivan"
+
+
+async def test_train_member_has_trip_mode(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event, p2: User
+) -> None:
+    departure = await get_location(db_session, "MOW-LEN", LocationKind.STATION)
+    arrival = await get_location(db_session, "SPB-MOS", LocationKind.STATION)
+    train = await make_trip(
+        db_session,
+        event_id=event.id,
+        mode=TransportMode.TRAIN,
+        number="001А",
+        departure_location_id=departure.id,
+        arrival_location_id=arrival.id,
+    )
+    for telegram_id in (USER_TELEGRAM_ID, 101):
+        await put_app(api_client, db_session, event, body(train.id), telegram_id)
+
+    members = (await get_trip(api_client, event.id)).json()["transfer"]["members"]
+
+    assert [m["trip_mode"] for m in members] == ["train", "train"]
+    assert [m["trip_number"] for m in members] == ["001А", "001А"]
 
 
 async def test_member_without_username_shows_null_username_to_fellow_traveler(

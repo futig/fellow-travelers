@@ -1,0 +1,45 @@
+code,name,city,country,timezone
+MOW-LEN,Ленинградский вокзал,Москва,RU,Europe/Moscow
+MOW-KAZ,Казанский вокзал,Москва,RU,Europe/Moscow
+MOW-YAR,Ярославский вокзал,Москва,RU,Europe/Moscow
+MOW-KUR,Курский вокзал,Москва,RU,Europe/Moscow
+MOW-PAV,Павелецкий вокзал,Москва,RU,Europe/Moscow
+MOW-KIE,Киевский вокзал,Москва,RU,Europe/Moscow
+MOW-BEL,Белорусский вокзал,Москва,RU,Europe/Moscow
+MOW-SAV,Савёловский вокзал,Москва,RU,Europe/Moscow
+MOW-RIZ,Рижский вокзал,Москва,RU,Europe/Moscow
+MOW-VOS,Восточный вокзал,Москва,RU,Europe/Moscow
+SPB-MOS,Московский вокзал,Санкт-Петербург,RU,Europe/Moscow
+SPB-LAD,Ладожский вокзал,Санкт-Петербург,RU,Europe/Moscow
+SPB-VIT,Витебский вокзал,Санкт-Петербург,RU,Europe/Moscow
+SPB-FIN,Финляндский вокзал,Санкт-Петербург,RU,Europe/Moscow
+SPB-BAL,Балтийский вокзал,Санкт-Петербург,RU,Europe/Moscow
+KZN-1,Казань-Пассажирская,Казань,RU,Europe/Moscow
+NNO-MOS,Нижний Новгород-Московский,Нижний Новгород,RU,Europe/Moscow
+KRD-1,Краснодар-1,Краснодар,RU,Europe/Moscow
+SOC-1,Сочи,Сочи,RU,Europe/Moscow
+AER-1,Адлер,Сочи,RU,Europe/Moscow
+RND-GLA,Ростов-Главный,Ростов-на-Дону,RU,Europe/Moscow
+VRN-1,Воронеж-1,Воронеж,RU,Europe/Moscow
+VLG-1,Волгоград-1,Волгоград,RU,Europe/Volgograd
+SAM-1,Самара-Пассажирская,Самара,RU,Europe/Samara
+SRT-1,Саратов-1,Саратов,RU,Europe/Saratov
+ULY-1,Ульяновск-Центральный,Ульяновск,RU,Europe/Ulyanovsk
+KUF-1,Уфа-Пассажирская,Уфа,RU,Asia/Yekaterinburg
+PEE-2,Пермь-2,Пермь,RU,Asia/Yekaterinburg
+EKB-1,Екатеринбург-Пассажирский,Екатеринбург,RU,Asia/Yekaterinburg
+CSY-1,Челябинск-Пассажирский,Челябинск,RU,Asia/Yekaterinburg
+TYR-1,Тюмень,Тюмень,RU,Asia/Yekaterinburg
+OMS-1,Омск-Пассажирский,Омск,RU,Asia/Omsk
+NSK-GLA,Новосибирск-Главный,Новосибирск,RU,Asia/Novosibirsk
+BRN-1,Барнаул,Барнаул,RU,Asia/Barnaul
+KRY-1,Красноярск-Пассажирский,Красноярск,RU,Asia/Krasnoyarsk
+IKT-1,Иркутск-Пассажирский,Иркутск,RU,Asia/Irkutsk
+VVO-1,Владивосток,Владивосток,RU,Asia/Vladivostok
+KGD-YUZ,Калининград-Южный,Калининград,RU,Europe/Kaliningrad
+MUR-1,Мурманск,Мурманск,RU,Europe/Moscow
+ARH-1,Архангельск-Город,Архангельск,RU,Europe/Moscow
+TUL-1,Тула-1-Курская,Тула,RU,Europe/Moscow
+TVER-1,Тверь,Тверь,RU,Europe/Moscow
+YAR-MOS,Ярославль-Московский,Ярославль,RU,Europe/Moscow
+VLA-1,Владимир,Владимир,RU,Europe/Moscow

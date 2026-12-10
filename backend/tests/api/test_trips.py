@@ -7,7 +7,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Event, Trip, TripSource, User
+from app.models import Event, LocationKind, TransportMode, Trip, TripSource, User
 from tests.api.conftest import auth_headers
 from tests.factories import (
     get_location,
@@ -35,6 +35,23 @@ async def trip_payload(session: AsyncSession, **overrides: Any) -> dict[str, Any
     return payload
 
 
+async def train_payload(session: AsyncSession, **overrides: Any) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "mode": "train",
+        "number": "001а",
+        "departure_location_id": str(
+            (await get_location(session, "MOW-LEN", LocationKind.STATION)).id
+        ),
+        "arrival_location_id": str(
+            (await get_location(session, "SPB-MOS", LocationKind.STATION)).id
+        ),
+        "scheduled_departure": "2026-11-12T07:30:00",
+        "scheduled_arrival": "2026-11-12T11:05:00",
+    }
+    payload.update(overrides)
+    return payload
+
+
 def fields(response: Response) -> dict[str, str]:
     result: dict[str, str] = response.json()["error"]["details"]["fields"]
     return result
@@ -43,6 +60,20 @@ def fields(response: Response) -> dict[str, str]:
 @pytest.fixture
 async def event(db_session: AsyncSession, user: User) -> Event:
     return await make_event(db_session, admin_id=user.id)
+
+
+async def make_train(session: AsyncSession, event: Event, **overrides: Any) -> Trip:
+    overrides.setdefault("mode", TransportMode.TRAIN)
+    overrides.setdefault("number", "001А")
+    overrides.setdefault(
+        "departure_location_id",
+        (await get_location(session, "MOW-LEN", LocationKind.STATION)).id,
+    )
+    overrides.setdefault(
+        "arrival_location_id",
+        (await get_location(session, "SPB-MOS", LocationKind.STATION)).id,
+    )
+    return await make_trip(session, event_id=event.id, **overrides)
 
 
 async def post_trip(
@@ -251,8 +282,156 @@ async def test_create_trip_same_number_in_other_event(
     assert (await post_trip(api_client, other_event.id, payload)).status_code == 201
 
 
-@pytest.mark.parametrize("mode", ["train", "", None])
-async def test_create_trip_mode_must_be_flight(
+# ---------------------------------------------------------------- POST: поезд
+
+
+async def test_create_train_with_stations(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    response = await post_trip(api_client, event.id, await train_payload(db_session))
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["mode"] == "train"
+    assert body["number"] == "001А"
+    assert body["departure_location"]["code"] == "MOW-LEN"
+    assert body["departure_location"]["kind"] == "station"
+    assert body["arrival_location"]["code"] == "SPB-MOS"
+    assert body["scheduled_departure"] == "2026-11-12T07:30:00+03:00"
+    assert body["scheduled_arrival"] == "2026-11-12T11:05:00+03:00"
+
+
+async def test_create_train_naive_times_are_station_local(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    kgd = await get_location(db_session, "KGD-YUZ", LocationKind.STATION)
+    payload = await train_payload(
+        db_session,
+        arrival_location_id=str(kgd.id),
+        scheduled_departure="2026-11-12T20:00:00",
+        scheduled_arrival="2026-11-13T02:00:00",
+    )
+
+    response = await post_trip(api_client, event.id, payload)
+
+    assert response.status_code == 201
+    body = response.json()
+    # Москва — UTC+3, Калининград — UTC+2
+    assert body["scheduled_departure"] == "2026-11-12T20:00:00+03:00"
+    assert body["scheduled_arrival"] == "2026-11-13T02:00:00+02:00"
+    stored = (
+        await db_session.execute(select(Trip).where(Trip.id == uuid.UUID(body["id"])))
+    ).scalar_one()
+    assert stored.scheduled_departure == datetime(2026, 11, 12, 17, 0, tzinfo=UTC)
+    assert stored.scheduled_arrival == datetime(2026, 11, 13, 0, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("number", "expected"),
+    [("001а", "001А"), ("001a", "001А"), ("724", "724"), ("7001", "7001")],
+)
+async def test_create_train_normalizes_number(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    event: Event,
+    number: str,
+    expected: str,
+) -> None:
+    response = await post_trip(api_client, event.id, await train_payload(db_session, number=number))
+
+    assert response.status_code == 201
+    assert response.json()["number"] == expected
+
+
+@pytest.mark.parametrize("number", ["SU1234", "SU 1234", "12", "12345", "001_А"])
+async def test_create_train_invalid_number(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event, number: str
+) -> None:
+    response = await post_trip(api_client, event.id, await train_payload(db_session, number=number))
+
+    assert response.status_code == 422
+    assert fields(response) == {"number": "Номер поезда — например, 001А"}
+
+
+async def test_create_trip_rejects_station_locations(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    station = str((await get_location(db_session, "MOW-LEN", LocationKind.STATION)).id)
+    payload = await trip_payload(
+        db_session, departure_location_id=station, arrival_location_id=station
+    )
+
+    response = await post_trip(api_client, event.id, payload)
+
+    assert response.status_code == 422
+    assert fields(response) == {
+        "departure_location_id": "Аэропорт не найден",
+        "arrival_location_id": "Аэропорт не найден",
+    }
+
+
+async def test_create_train_rejects_airport_locations(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    airport = str((await get_location(db_session, "SVO")).id)
+    payload = await train_payload(
+        db_session, departure_location_id=airport, arrival_location_id=airport
+    )
+
+    response = await post_trip(api_client, event.id, payload)
+
+    assert response.status_code == 422
+    assert fields(response) == {
+        "departure_location_id": "Вокзал не найден",
+        "arrival_location_id": "Вокзал не найден",
+    }
+
+
+async def test_create_train_same_stations(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    station = str((await get_location(db_session, "MOW-LEN", LocationKind.STATION)).id)
+    payload = await train_payload(
+        db_session, departure_location_id=station, arrival_location_id=station
+    )
+
+    response = await post_trip(api_client, event.id, payload)
+
+    assert response.status_code == 422
+    assert fields(response) == {
+        "arrival_location_id": "Вокзалы отправления и прибытия должны различаться"
+    }
+
+
+async def test_create_train_arrival_not_after_departure(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    payload = await train_payload(
+        db_session,
+        scheduled_departure="2026-11-12T10:00:00",
+        scheduled_arrival="2026-11-12T09:00:00",
+    )
+
+    response = await post_trip(api_client, event.id, payload)
+
+    assert response.status_code == 422
+    assert fields(response) == {"scheduled_arrival": "Прибытие должно быть позже отправления"}
+
+
+async def test_create_train_duplicate(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    payload = await train_payload(db_session)
+    assert (await post_trip(api_client, event.id, payload)).status_code == 201
+
+    response = await post_trip(api_client, event.id, {**payload, "number": "001А"})
+
+    assert response.status_code == 422
+    assert fields(response) == {"number": "Такой рейс уже добавлен"}
+
+
+@pytest.mark.parametrize("mode", ["", "bus", None])
+async def test_create_trip_invalid_mode(
     api_client: AsyncClient, db_session: AsyncSession, event: Event, mode: Any
 ) -> None:
     response = await post_trip(api_client, event.id, await trip_payload(db_session, mode=mode))
@@ -493,15 +672,123 @@ async def test_patch_duplicate(
     assert fields(response) == {"number": "Такой рейс уже добавлен"}
 
 
-async def test_patch_rejects_mode(
+# ---------------------------------------------------------------- PATCH: поезд
+
+
+async def test_patch_train_number_station_and_time(
     api_client: AsyncClient, db_session: AsyncSession, event: Event
 ) -> None:
+    trip = await make_train(db_session, event)
+    kgd = await get_location(db_session, "KGD-YUZ", LocationKind.STATION)
+
+    response = await patch_trip(
+        api_client,
+        trip.id,
+        {
+            "number": "724",
+            "arrival_location_id": str(kgd.id),
+            "scheduled_arrival": "2026-11-12T12:00:00",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mode"] == "train"
+    assert body["number"] == "724"
+    assert body["departure_location"]["code"] == "MOW-LEN"
+    assert body["arrival_location"]["code"] == "KGD-YUZ"
+    # вылет 02:30 UTC = 05:30 по Москве; прибытие без смещения — по Калининграду (UTC+2)
+    assert body["scheduled_departure"] == "2026-11-12T05:30:00+03:00"
+    assert body["scheduled_arrival"] == "2026-11-12T12:00:00+02:00"
+
+
+async def test_patch_train_invalid_number(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)
+
+    response = await patch_trip(api_client, trip.id, {"number": "SU1234"})
+
+    assert response.status_code == 422
+    assert fields(response) == {"number": "Номер поезда — например, 001А"}
+
+
+async def test_patch_train_breaking_time_order(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)
+
+    response = await patch_trip(api_client, trip.id, {"scheduled_departure": "2026-11-12T20:00:00"})
+
+    assert response.status_code == 422
+    assert fields(response) == {"scheduled_arrival": "Прибытие должно быть позже отправления"}
+
+
+async def test_patch_train_estimated_arrival_before_departure(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)  # отправление 02:30 UTC
+
+    response = await patch_trip(api_client, trip.id, {"estimated_arrival": "2026-11-12T04:00:00"})
+
+    assert response.status_code == 422
+    assert fields(response) == {
+        "estimated_arrival": "Расчётное прибытие должно быть позже отправления"
+    }
+
+
+async def test_patch_train_same_stations(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)
+
+    response = await patch_trip(
+        api_client, trip.id, {"departure_location_id": str(trip.arrival_location_id)}
+    )
+
+    assert response.status_code == 422
+    assert fields(response) == {
+        "arrival_location_id": "Вокзалы отправления и прибытия должны различаться"
+    }
+
+
+async def test_patch_train_rejects_airport(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)
+    svo = await get_location(db_session, "SVO")
+
+    response = await patch_trip(api_client, trip.id, {"arrival_location_id": str(svo.id)})
+
+    assert response.status_code == 422
+    assert fields(response) == {"arrival_location_id": "Вокзал не найден"}
+
+
+@pytest.mark.parametrize("mode", ["flight", "train"])
+async def test_patch_rejects_mode(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event, mode: str
+) -> None:
     trip = await make_trip(db_session, event_id=event.id)
+
+    response = await patch_trip(api_client, trip.id, {"mode": mode})
+
+    assert response.status_code == 422
+    assert "mode" in fields(response)
+    await db_session.refresh(trip)
+    assert trip.mode == TransportMode.FLIGHT
+
+
+async def test_patch_train_mode_is_immutable(
+    api_client: AsyncClient, db_session: AsyncSession, event: Event
+) -> None:
+    trip = await make_train(db_session, event)
 
     response = await patch_trip(api_client, trip.id, {"mode": "flight"})
 
     assert response.status_code == 422
     assert "mode" in fields(response)
+    await db_session.refresh(trip)
+    assert trip.mode == TransportMode.TRAIN
 
 
 async def test_patch_by_member_is_403_and_stranger_is_404(
