@@ -42,6 +42,7 @@ import type {
   EventCreate,
   EventUpdate,
   HistoryPage,
+  LocationKind,
   MarksInput,
   Transfer,
   TripInput,
@@ -82,12 +83,12 @@ export function useInvitePreview(code: string, { enabled = true }: { enabled?: b
   });
 }
 
-/** Поиск аэропортов; запрос уходит от 2 символов, пока печатают — показываем прошлый результат. */
-export function useLocations(q: string) {
+/** Поиск точек (аэропортов или вокзалов); запрос уходит от 2 символов, пока печатают — прошлый результат. */
+export function useLocations(q: string, kind: LocationKind) {
   const query = q.trim();
   return useQuery({
-    queryKey: queryKeys.locations(query),
-    queryFn: () => searchLocations(query),
+    queryKey: queryKeys.locations(query, kind),
+    queryFn: () => searchLocations(query, kind),
     enabled: query.length >= LOCATIONS_MIN_QUERY,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,

@@ -15,7 +15,7 @@ import styles from './AdminInvite.module.css';
 
 /** Текст для «Поделиться». */
 export function inviteShareText(title: string): string {
-  return `Присоединяйтесь к группе «${title}» — подберём попутчиков из аэропорта`;
+  return `Присоединяйтесь к группе «${title}» — подберём попутчиков для такси`;
 }
 
 /** Приглашение `/events/:id/admin/invite`: код, ссылка, «Поделиться» и копирование. */

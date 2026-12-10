@@ -2,29 +2,36 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Location } from '../../api/types';
-import { GDZ, SVO } from '../../test/fixtures';
+import type { Location, LocationKind } from '../../api/types';
+import { GDZ, MSK_LEN, SVO } from '../../test/fixtures';
 import { LocationPicker } from './LocationPicker';
 
 const searchLocations = vi.hoisted(() => vi.fn());
 
 vi.mock('../../api/locations', () => ({ searchLocations }));
 
-function Harness({ initial = null }: { initial?: Location | null }) {
+function Harness({
+  initial = null,
+  kind = 'airport',
+}: {
+  initial?: Location | null;
+  kind?: LocationKind;
+}) {
   const [value, setValue] = useState<Location | null>(initial);
+  const label = kind === 'airport' ? 'Аэропорт вылета' : 'Вокзал отправления';
   return (
     <>
-      <LocationPicker label="Аэропорт вылета" value={value} onChange={setValue} />
+      <LocationPicker label={label} kind={kind} value={value} onChange={setValue} />
       <p data-testid="value">{value?.code ?? 'нет'}</p>
     </>
   );
 }
 
-function renderPicker(initial?: Location | null) {
+function renderPicker(initial?: Location | null, kind?: LocationKind) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <Harness initial={initial} />
+      <Harness initial={initial} kind={kind} />
     </QueryClientProvider>,
   );
 }
@@ -65,7 +72,7 @@ describe('LocationPicker', () => {
 
     await advance(1);
     expect(searchLocations).toHaveBeenCalledTimes(1);
-    expect(searchLocations).toHaveBeenCalledWith('мос');
+    expect(searchLocations).toHaveBeenCalledWith('мос', 'airport');
     await flush();
     expect(screen.getByRole('button', { name: /Москва · SVO/ })).toHaveTextContent('Шереметьево');
   });
@@ -87,6 +94,23 @@ describe('LocationPicker', () => {
     fireEvent.click(selected);
     expect(screen.getByTestId('value')).toHaveTextContent('нет');
     expect(screen.getByLabelText('Аэропорт вылета')).toHaveValue('');
+  });
+
+  it('вокзал: ищет станции, подпись и иконка поезда', async () => {
+    searchLocations.mockResolvedValue([MSK_LEN]);
+    renderPicker(null, 'station');
+    const input = screen.getByLabelText('Вокзал отправления');
+    expect(input).toHaveAttribute('placeholder', 'Город, вокзал или код');
+
+    fireEvent.change(input, { target: { value: 'лен' } });
+    await advance(300);
+    await flush();
+    expect(searchLocations).toHaveBeenCalledWith('лен', 'station');
+    fireEvent.click(screen.getByRole('button', { name: /Москва · MOW-LEN/ }));
+    const selected = screen.getByRole('button', {
+      name: /Вокзал отправления: Москва · MOW-LEN/,
+    });
+    expect(selected.querySelector('.lucide-train-front')).not.toBeNull();
   });
 
   it('пусто — «Ничего не нашли»', async () => {

@@ -32,6 +32,7 @@ vi.mock('../../lib/links', async (importOriginal) => ({
 const EGOR = makeMember({
   application_id: 'm1',
   contact: makeContact({ user_id: 'u1', first_name: 'Егор', last_name: 'Макаров' }),
+  trip_mode: 'flight',
   trip_number: 'SU1108',
   effective_arrival: '2026-08-22T12:40:00+05:00',
   passengers: 2,
@@ -108,6 +109,18 @@ describe('TransferDetails', () => {
     const status = await screen.findByRole('region', { name: 'Статус трансфера' });
     expect(status).toHaveTextContent('Уехали');
     expect(screen.getByRole('listitem')).toHaveTextContent('SU 1108 • 12:40 · Уехал');
+  });
+
+  it('поездной участник: номер не форматируется как авиарейс', async () => {
+    const train = makeMember({
+      application_id: 'm3',
+      trip_mode: 'train',
+      trip_number: '724',
+      effective_arrival: '2026-08-23T08:20:00+03:00',
+    });
+    api.fetchAdminTransfers.mockResolvedValue([{ ...SECOND, members: [train] }]);
+    renderDetails();
+    expect(await screen.findByRole('listitem')).toHaveTextContent('724 • 08:20');
   });
 
   it('«Изменить состав» ведёт в ручной редактор', async () => {

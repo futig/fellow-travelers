@@ -16,12 +16,12 @@ import { useBackButton } from '../../lib/useBackButton';
 import { useNow } from '../../lib/useNow';
 import { Button } from '../../ui/Button/Button';
 import { ConfirmScreen } from '../../ui/ConfirmScreen/ConfirmScreen';
-import { FlightInfo } from '../../ui/FlightInfo/FlightInfo';
 import { Icon } from '../../ui/Icon/Icon';
 import { Option } from '../../ui/Option/Option';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
+import { TripInfo } from '../../ui/TripInfo/TripInfo';
 import { EventErrorScreen } from '../ErrorScreen/EventErrorScreen';
 import { OpenInTelegramScreen } from '../ErrorScreen/ErrorScreen';
 import styles from './MyTrip.module.css';
@@ -194,6 +194,7 @@ export function MyTrip() {
               Заполнить заявку
             </Button>
           </section>
+          {/* Без заявки вид транспорта неизвестен — заголовок нейтральный. */}
           <MeetSection event={loadedEvent} />
         </div>
       </Screen>
@@ -215,7 +216,7 @@ export function MyTrip() {
       <ScreenHeader eyebrow={EYEBROW} title={tripTitle(myTrip, now)} subtitle={loadedEvent.title} />
       <div className={styles.content}>
         {adminLink}
-        <FlightInfo trip={app.trip} baggageCount={app.baggage_count} />
+        <TripInfo trip={app.trip} baggageCount={app.baggage_count} />
         <button
           type="button"
           className={styles.link}
@@ -238,7 +239,7 @@ export function MyTrip() {
             </Button>
           </>
         )}
-        <MeetSection event={loadedEvent} />
+        <MeetSection event={loadedEvent} mode={app.trip.mode} />
         <FellowsSection
           app={app}
           transfer={transfer}

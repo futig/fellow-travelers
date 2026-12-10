@@ -1,7 +1,7 @@
-import { PlaneTakeoff } from 'lucide-react';
 import { useState } from 'react';
 import { LOCATIONS_MIN_QUERY, useLocations } from '../../api/hooks';
-import type { Location } from '../../api/types';
+import type { Location, LocationKind } from '../../api/types';
+import { locationKindIcon, locationSearchPlaceholder } from '../../lib/trip';
 import { useDebounced } from '../../lib/useDebounced';
 import fieldStyles from '../../ui/Field/Field.module.css';
 import { Icon } from '../../ui/Icon/Icon';
@@ -15,6 +15,8 @@ export const LOCATION_SEARCH_DEBOUNCE_MS = 300;
 
 interface Props {
   label: string;
+  /** Вид точки: аэропорт для самолёта, вокзал для поезда. */
+  kind: LocationKind;
   value: Location | null;
   onChange: (location: Location | null) => void;
   error?: string;
@@ -24,19 +26,20 @@ function locationTitle(location: Location): string {
   return `${location.city} · ${location.code}`;
 }
 
-/** Выбор аэропорта: поиск по городу, названию или коду; выбранный — карточка с карандашом. */
-export function LocationPicker({ label, value, onChange, error }: Props) {
+/** Выбор аэропорта или вокзала: поиск по городу, названию или коду; выбранный — карточка с карандашом. */
+export function LocationPicker({ label, kind, value, onChange, error }: Props) {
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query.trim(), LOCATION_SEARCH_DEBOUNCE_MS);
   const searching = !value && debounced.length >= LOCATIONS_MIN_QUERY;
-  const locations = useLocations(searching ? debounced : '');
+  const locations = useLocations(searching ? debounced : '', kind);
+  const PointIcon = locationKindIcon(kind);
 
   if (value) {
     return (
       <div className={fieldStyles.field}>
         <p className={fieldStyles.label}>{label}</p>
         <Option
-          leading={<Icon icon={PlaneTakeoff} size={24} />}
+          leading={<Icon icon={PointIcon} size={24} />}
           title={locationTitle(value)}
           subtitle={value.name}
           trailing="edit"
@@ -95,7 +98,7 @@ export function LocationPicker({ label, value, onChange, error }: Props) {
         type="search"
         value={query}
         onChange={setQuery}
-        placeholder="Город, аэропорт или код"
+        placeholder={locationSearchPlaceholder(kind)}
         hint={searching ? undefined : 'Введите хотя бы 2 буквы'}
         autoComplete="off"
         error={error}

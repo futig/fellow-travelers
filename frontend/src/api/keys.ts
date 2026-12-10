@@ -1,5 +1,6 @@
 import type { BoardFilters, ParticipantsFilters } from './admin';
 import { meQueryKey } from './me';
+import type { LocationKind } from './types';
 
 /** Ключи запросов TanStack Query — только отсюда. Всё про группу — под префиксом `['events', id]`. */
 export const queryKeys = {
@@ -21,5 +22,5 @@ export const queryKeys = {
   flightSearch: (eventId: string, number: string, date: string) =>
     ['events', eventId, 'flights', number.replace(/\s+/g, '').toUpperCase(), date] as const,
   invitePreview: (code: string) => ['invites', code.toUpperCase()] as const,
-  locations: (q: string) => ['locations', q] as const,
+  locations: (q: string, kind: LocationKind) => ['locations', q, kind] as const,
 };

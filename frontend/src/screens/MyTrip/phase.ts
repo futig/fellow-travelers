@@ -1,8 +1,8 @@
 import type { Application, MyTrip, Transfer, TransferMember } from '../../api/types';
 import { formatCountdown, formatTime } from '../../lib/datetime';
-import { formatFlightNumber } from '../../lib/format';
+import { formatTripNumber, tripWords } from '../../lib/trip';
 
-/** Отметки «Я на месте» / «Уехал» и такси — за час до прилёта. */
+/** Отметки «Я на месте» / «Уехал» и такси — за час до прибытия. */
 export const MARKS_BEFORE_ARRIVAL_MS = 60 * 60_000;
 
 /** Заголовок экрана по фазе поездки. Без заявки — название группы. */
@@ -11,15 +11,16 @@ export function tripTitle(myTrip: MyTrip, now: Date): string {
   if (!app) return myTrip.event.title;
   if (app.departed_at) return 'Хорошей дороги!';
   const { trip } = app;
+  const words = tripWords(trip.mode);
   const countdown = formatCountdown(trip.scheduled_departure, now);
-  if (countdown) return `До вылета ${countdown}`;
+  if (countdown) return `До ${words.departureGenitive} ${countdown}`;
   if (now.getTime() < Date.parse(trip.effective_arrival)) {
-    return `В пути, прилёт в ${formatTime(trip.effective_arrival, trip.arrival_location.timezone)}`;
+    return `В пути, ${words.arrival} в ${formatTime(trip.effective_arrival, trip.arrival_location.timezone)}`;
   }
   return `Добро пожаловать в ${trip.arrival_location.city}`;
 }
 
-/** Пора ли показывать отметки и такси: не отменено, не уехал, до прилёта меньше часа. */
+/** Пора ли показывать отметки и такси: не отменено, не уехал, до прибытия меньше часа. */
 export function arrivalActionsAvailable(app: Application, now: Date): boolean {
   if (app.status === 'cancelled' || app.departed_at) return false;
   return now.getTime() >= Date.parse(app.trip.effective_arrival) - MARKS_BEFORE_ARRIVAL_MS;
@@ -36,12 +37,18 @@ export interface MemberCaption {
   tone: 'soft' | 'success';
 }
 
-/** Подпись попутчика в списке трансфера; время прилёта — в поясе моего аэропорта прилёта. */
+/** Подпись попутчика в списке трансфера; время прибытия — в поясе моей точки прибытия. */
 export function memberCaption(member: TransferMember, me: Application): MemberCaption {
   if (member.is_me) return { text: 'Это вы', tone: 'soft' };
   if (member.departed_at) return { text: 'Уехал', tone: 'soft' };
   if (member.at_meeting_point) return { text: 'На месте', tone: 'success' };
-  if (member.trip_number === me.trip.number) return { text: 'Летит тем же рейсом', tone: 'soft' };
+  // Трансфер общий по точке прибытия, но режим берём у участника — он пришёл в данных.
+  if (member.trip_number === me.trip.number) {
+    return { text: `${tripWords(member.trip_mode).thirdPerson} тем же рейсом`, tone: 'soft' };
+  }
   const time = formatTime(member.effective_arrival, me.trip.arrival_location.timezone);
-  return { text: `${formatFlightNumber(member.trip_number)} • ${time}`, tone: 'soft' };
+  return {
+    text: `${formatTripNumber(member.trip_number, member.trip_mode)} • ${time}`,
+    tone: 'soft',
+  };
 }

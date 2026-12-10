@@ -3,55 +3,49 @@ import { isApiErrorCode } from '../../api/errors';
 import { useSearchFlights, useTrips } from '../../api/hooks';
 import type { Trip } from '../../api/types';
 import { formatDayMonth } from '../../lib/datetime';
-import { formatFlightNumber } from '../../lib/format';
+import { formatTripNumber, isTrainTripNumber } from '../../lib/trip';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
-import { FlightInfo } from '../../ui/FlightInfo/FlightInfo';
-import { FlightOption } from '../../ui/FlightOption/FlightOption';
 import { Form, FormFooter } from '../../ui/Form/Form';
 import { Icon } from '../../ui/Icon/Icon';
 import { Option } from '../../ui/Option/Option';
 import { Screen } from '../../ui/Screen/Screen';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
 import { TextInput } from '../../ui/TextInput/TextInput';
+import { TripInfo } from '../../ui/TripInfo/TripInfo';
+import { TripOption } from '../../ui/TripOption/TripOption';
 import { EventErrorScreen } from '../ErrorScreen/EventErrorScreen';
 import styles from './ApplicationWizard.module.css';
-import {
-  arrivalCities,
-  departureCities,
-  findTrips,
-  normalizeFlightNumber,
-  tripsFromCity,
-} from './flights';
+import { arrivalCities, departureCities, findTrips, tripsFromCity } from './tripChoice';
 import { WizardHeader } from './WizardHeader';
 
 const STEP = 2;
-const FROM_TITLE = 'Откуда прилетаете?';
+const FROM_TITLE = 'Откуда едете?';
 
 /** Под-экраны шага «Рейс». */
-export type FlightView =
+export type TripView =
   { name: 'cities' } | { name: 'city'; city: string } | { name: 'number' } | { name: 'search' };
 
 export interface NumberQuery {
   number: string;
-  /** `YYYY-MM-DD` — дата вылета в поясе аэропорта вылета. */
+  /** `YYYY-MM-DD` — дата отправления в поясе точки отправления. */
   date: string;
 }
 
 interface Props {
   eventId: string;
-  view: FlightView;
+  view: TripView;
   query: NumberQuery;
   onQueryChange: (query: NumberQuery) => void;
   /** Перейти на под-экран шага. */
-  onOpen: (view: FlightView) => void;
+  onOpen: (view: TripView) => void;
   onPick: (trip: Trip) => void;
   onBack: () => void;
   /** Сообщение над списком (например, выбранный рейс больше недоступен). */
   notice?: string | null;
 }
 
-/** «Город → город»: если прилёт в один город — с ним, иначе только город вылета. */
+/** «Город → город»: если прибытие в один город — с ним, иначе только город отправления. */
 function routeSubtitle(city: string, trips: Trip[]): string {
   const arrivals = arrivalCities(trips);
   return arrivals.length === 1 ? `${city} → ${arrivals[0]}` : city;
@@ -62,14 +56,14 @@ function TripList({ trips, onPick }: { trips: Trip[]; onPick: (trip: Trip) => vo
     <ul className={styles.list}>
       {trips.map((trip) => (
         <li key={trip.id}>
-          <FlightOption trip={trip} withDate onClick={() => onPick(trip)} />
+          <TripOption trip={trip} withDate onClick={() => onPick(trip)} />
         </li>
       ))}
     </ul>
   );
 }
 
-/** Совпадения поставщика и ручные рейсы группы без дублей, по времени вылета. */
+/** Совпадения поставщика и ручные рейсы группы без дублей, по времени отправления. */
 function mergeFound(provider: Trip[], local: Trip[]): Trip[] {
   const byId = new Map<string, Trip>();
   for (const trip of [...provider, ...local]) {
@@ -89,25 +83,32 @@ interface SearchProps {
 }
 
 /**
- * Результаты поиска по номеру и дате (CAP-05, MVP): сначала спрашиваем поставщика,
- * ручные рейсы организатора показываем даже при недоступном источнике.
+ * Результаты поиска по номеру и дате (CAP-05, MVP): для авиарейса сначала спрашиваем поставщика
+ * и показываем ручные рейсы организатора; поездной номер ищется только среди ручных рейсов группы.
  */
-function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
-  const search = useSearchFlights(eventId, query.number, query.date);
+function TripSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
+  const isTrainNumber = isTrainTripNumber(query.number);
+  const search = useSearchFlights(eventId, query.number, query.date, {
+    enabled: !isTrainNumber,
+  });
   const local = findTrips(trips, query.number, query.date);
-  const found = mergeFound(search.data ?? [], local);
-  const providerFailed = search.error !== null;
+  const found = isTrainNumber ? local : mergeFound(search.data ?? [], local);
+  // У выключенного запроса TanStack Query держит isPending: «ищем» — только когда запрос реально ушёл.
+  const providerSearching = !isTrainNumber && search.isFetching;
+  const providerFailed = !isTrainNumber && search.error !== null;
   const providerUnavailable = isApiErrorCode(search.error, 'FLIGHT_PROVIDER_UNAVAILABLE');
-  const providerNoticeText = providerUnavailable
-    ? 'Сервис поиска рейсов недоступен. Показываем рейсы, которые внёс организатор.'
-    : (search.error?.message ?? 'Не удалось выполнить поиск у поставщика');
-  const providerNotice = providerFailed && providerNoticeText && (
+  const providerNoticeText = providerFailed
+    ? providerUnavailable
+      ? 'Сервис поиска рейсов недоступен. Показываем рейсы, которые внёс организатор.'
+      : (search.error?.message ?? 'Не удалось выполнить поиск у поставщика')
+    : null;
+  const providerNotice = providerNoticeText && (
     <p className={styles.notice} role="alert">
       {providerNoticeText}
     </p>
   );
 
-  if (search.isPending) {
+  if (providerSearching) {
     return (
       <Screen>
         <WizardHeader step={STEP} title="Ищем рейс" subtitle="Проверяем расписание у поставщика" />
@@ -120,19 +121,16 @@ function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
 
   const [first] = found;
   if (!first) {
+    const subtitle = isTrainNumber
+      ? 'Проверьте номер поезда и дату. Если поезда нет в списке — напишите организатору'
+      : providerUnavailable
+        ? 'Поиск у поставщика недоступен. Проверьте номер и дату или напишите организатору'
+        : providerFailed
+          ? 'Не удалось выполнить поиск. Проверьте номер и дату или напишите организатору'
+          : 'Проверьте номер рейса и дату. Если рейса нет в списке — напишите организатору';
     return (
       <Screen>
-        <WizardHeader
-          step={STEP}
-          title="Мы не нашли рейсы"
-          subtitle={
-            providerUnavailable
-              ? 'Поиск у поставщика недоступен. Проверьте номер и дату или напишите организатору'
-              : providerFailed
-                ? 'Не удалось выполнить поиск. Проверьте номер и дату или напишите организатору'
-                : 'Проверьте номер рейса и дату. Если рейса нет в списке — напишите организатору'
-          }
-        />
+        <WizardHeader step={STEP} title="Мы не нашли рейсы" subtitle={subtitle} />
         <div className={styles.footer}>
           <Button icon={<Icon icon={ArrowLeft} />} onClick={onBack}>
             Назад
@@ -148,7 +146,7 @@ function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
         <WizardHeader step={STEP} title="Это ваш рейс?" />
         <div className={styles.content}>
           {providerNotice}
-          <FlightInfo trip={first} />
+          <TripInfo trip={first} />
         </div>
         <div className={styles.footer}>
           <Button onClick={() => onPick(first)}>Да</Button>
@@ -160,7 +158,7 @@ function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
     );
   }
 
-  const number = formatFlightNumber(normalizeFlightNumber(query.number));
+  const number = formatTripNumber(first.number, first.mode);
   const date = formatDayMonth(first.scheduled_departure, first.departure_location.timezone);
   return (
     <Screen>
@@ -170,9 +168,9 @@ function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
         <ul className={styles.list}>
           {found.map((trip) => (
             <li key={trip.id} className={styles.flightCard}>
-              <FlightInfo trip={trip} />
+              <TripInfo trip={trip} />
               <Button variant="secondary" onClick={() => onPick(trip)}>
-                Выбрать рейс {formatFlightNumber(trip.number)}
+                Выбрать рейс {formatTripNumber(trip.number, trip.mode)}
               </Button>
             </li>
           ))}
@@ -182,8 +180,8 @@ function FlightSearch({ eventId, query, trips, onPick, onBack }: SearchProps) {
   );
 }
 
-/** Шаг 2 «Рейс»: выбор из рейсов группы — по городу вылета или по номеру и дате. */
-export function FlightStep({
+/** Шаг 2 «Рейс»: выбор из рейсов группы — по городу отправления или по номеру и дате. */
+export function TripStep({
   eventId,
   view,
   query,
@@ -221,8 +219,8 @@ export function FlightStep({
       const cities = departureCities(trips);
       const subtitle =
         arrivals.length === 1
-          ? `Выберите город, из которого летите рейсом в ${arrivals[0]}`
-          : 'Выберите город, из которого летите';
+          ? `Выберите город, из которого едете в ${arrivals[0]}`
+          : 'Выберите город, из которого едете';
       return (
         <Screen>
           <WizardHeader step={STEP} title={FROM_TITLE} subtitle={subtitle} />
@@ -230,7 +228,10 @@ export function FlightStep({
             {noticeLine}
             <ul className={styles.list}>
               <li>
-                <Option title="Найти по номеру рейса" onClick={() => onOpen({ name: 'number' })} />
+                <Option
+                  title="Найти по номеру рейса или поезда"
+                  onClick={() => onOpen({ name: 'number' })}
+                />
               </li>
               {cities.map((city) => (
                 <li key={city}>
@@ -242,7 +243,7 @@ export function FlightStep({
               <>
                 <EmptyState
                   title="Организатор ещё не добавил рейсы"
-                  text="Можно найти рейс по номеру и дате или написать организатору"
+                  text="Можно найти рейс или поезд по номеру и дате или написать организатору"
                 />
                 <Button variant="secondary" onClick={() => void refetch()} disabled={isFetching}>
                   Обновить
@@ -281,16 +282,16 @@ export function FlightStep({
           <WizardHeader step={STEP} title={FROM_TITLE} />
           <Form onSubmit={() => ready && onOpen({ name: 'search' })}>
             <TextInput
-              label="Номер рейса"
+              label="Номер рейса или поезда"
               value={query.number}
               onChange={(number) => onQueryChange({ ...query, number })}
-              placeholder="Например SU1405"
+              placeholder="Например SU 1405 или 001А"
               autoCapitalize="characters"
               autoComplete="off"
               maxLength={10}
             />
             <TextInput
-              label="Дата"
+              label="Дата отправления"
               type="date"
               value={query.date}
               onChange={(date) => onQueryChange({ ...query, date })}
@@ -307,13 +308,7 @@ export function FlightStep({
 
     case 'search':
       return (
-        <FlightSearch
-          eventId={eventId}
-          query={query}
-          trips={trips}
-          onPick={onPick}
-          onBack={onBack}
-        />
+        <TripSearch eventId={eventId} query={query} trips={trips} onPick={onPick} onBack={onBack} />
       );
   }
 }

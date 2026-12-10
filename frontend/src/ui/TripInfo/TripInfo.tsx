@@ -1,4 +1,4 @@
-import { Pencil, Plane } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import type { components } from '../../api/schema';
 import {
   arrivalDayShift,
@@ -6,9 +6,17 @@ import {
   formatDayMonthTime,
   formatTime,
 } from '../../lib/datetime';
-import { formatBaggage, formatFlightNumber } from '../../lib/format';
+import { formatBaggage } from '../../lib/format';
+import {
+  arrivalActionLabel,
+  arrivesEarlierLabel,
+  departureActionLabel,
+  formatTripNumber,
+  tripModeIcon,
+  tripStatusLabel,
+} from '../../lib/trip';
 import { Icon } from '../Icon/Icon';
-import styles from './FlightInfo.module.css';
+import styles from './TripInfo.module.css';
 
 type Trip = components['schemas']['Trip'];
 
@@ -16,7 +24,7 @@ interface Props {
   trip: Trip;
   /** Число чемоданов в строке даты; не передано — не показываем. */
   baggageCount?: number;
-  /** Без собственной карточки — когда FlightInfo вставляется в другую белую карточку. */
+  /** Без собственной карточки — когда TripInfo вставляется в другую белую карточку. */
   bare?: boolean;
   /** Кнопка-карандаш рядом с номером. */
   onEdit?: () => void;
@@ -25,35 +33,37 @@ interface Props {
 
 type Tone = 'success' | 'error' | 'accent';
 
-/** Сдвиг расчётного прилёта относительно планового в мс; 0, если расчётного нет. */
+/** Сдвиг расчётного прибытия относительно планового в мс; 0, если расчётного нет. */
 function arrivalDiffMs(trip: Trip): number {
   if (!trip.estimated_arrival) return 0;
   return new Date(trip.estimated_arrival).getTime() - new Date(trip.scheduled_arrival).getTime();
 }
 
-/** Рейс задержан: статус `delayed` или расчётный прилёт позже планового. */
+/** Рейс задержан: статус `delayed` или расчётное прибытие позже планового. */
 export function isTripDelayed(trip: Trip): boolean {
   return trip.status === 'delayed' || arrivalDiffMs(trip) > 0;
 }
 
 function tripStatus(trip: Trip): { text: string; tone: Tone } | null {
   // Итоговые статусы важнее сравнения расчётного и планового времени.
-  if (trip.status === 'cancelled') return { text: 'Отменён', tone: 'error' };
-  if (trip.status === 'landed') return { text: 'Прилетел', tone: 'success' };
-  if (isTripDelayed(trip)) return { text: 'Задержан', tone: 'error' };
-  if (arrivalDiffMs(trip) < 0) return { text: 'Прилетит раньше', tone: 'success' };
+  if (trip.status === 'cancelled')
+    return { text: tripStatusLabel('cancelled', trip.mode), tone: 'error' };
+  if (trip.status === 'landed')
+    return { text: tripStatusLabel('landed', trip.mode), tone: 'success' };
+  if (isTripDelayed(trip)) return { text: tripStatusLabel('delayed', trip.mode), tone: 'error' };
+  if (arrivalDiffMs(trip) < 0) return { text: arrivesEarlierLabel(trip.mode), tone: 'success' };
   switch (trip.status) {
     case 'scheduled':
-      return { text: 'По расписанию', tone: 'success' };
+      return { text: tripStatusLabel('scheduled', trip.mode), tone: 'success' };
     case 'departed':
-      return { text: 'Вылетел', tone: 'accent' };
+      return { text: tripStatusLabel('departed', trip.mode), tone: 'accent' };
     default:
-      return { text: 'Нет данных', tone: 'accent' };
+      return { text: tripStatusLabel('unknown', trip.mode), tone: 'accent' };
   }
 }
 
-/** Карточка рейса: номер, дата, время вылета и прилёта в поясах своих аэропортов, статус. */
-export function FlightInfo({ trip, baggageCount, bare = false, onEdit, editLabel }: Props) {
+/** Карточка рейса: номер, дата, время отправления и прибытия в поясах своих точек, статус. */
+export function TripInfo({ trip, baggageCount, bare = false, onEdit, editLabel }: Props) {
   const dep = trip.departure_location;
   const arr = trip.arrival_location;
   const delayed = isTripDelayed(trip);
@@ -67,7 +77,8 @@ export function FlightInfo({ trip, baggageCount, bare = false, onEdit, editLabel
   );
   const status = tripStatus(trip);
   const date = formatDayMonth(trip.scheduled_departure, dep.timezone);
-  const number = formatFlightNumber(trip.number);
+  const number = formatTripNumber(trip.number, trip.mode);
+  const ModeIcon = tripModeIcon(trip.mode);
 
   return (
     <section className={`${styles.card} ${bare ? styles.bare : ''}`} aria-label={`Рейс ${number}`}>
@@ -93,18 +104,18 @@ export function FlightInfo({ trip, baggageCount, bare = false, onEdit, editLabel
       <div className={styles.route}>
         <div className={styles.point}>
           <span className={styles.time}>
-            <span className={styles.srOnly}>Вылет </span>
+            <span className={styles.srOnly}>{departureActionLabel(trip.mode)} </span>
             {formatTime(trip.scheduled_departure, dep.timezone)}
           </span>
         </div>
         <div className={styles.line} aria-hidden="true">
           <span className={styles.rule} />
-          <Icon icon={Plane} className={styles.plane} />
+          <Icon icon={ModeIcon} className={styles.mode} />
           <span className={styles.rule} />
         </div>
         <div className={`${styles.point} ${styles.end}`}>
           <span className={`${styles.time} ${delayed ? styles.late : ''}`}>
-            <span className={styles.srOnly}>Прилёт </span>
+            <span className={styles.srOnly}>{arrivalActionLabel(trip.mode)} </span>
             {formatTime(trip.effective_arrival, arr.timezone)}
             {shift > 0 && <sup className={styles.shift}>+{shift}</sup>}
           </span>

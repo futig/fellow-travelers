@@ -155,7 +155,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Поиск аэропортов (справочник для ввода рейсов) */
+        /** Поиск аэропортов и вокзалов (справочник для ввода рейсов) */
         get: operations["searchLocations"];
         put?: never;
         post?: never;
@@ -648,7 +648,7 @@ export interface components {
             already_member: boolean;
         };
         /**
-         * @description station — задел под поезда, на текущих этапах не используется
+         * @description airport — аэропорт (авиарейс), station — железнодорожный вокзал (поезд)
          * @enum {string}
          */
         LocationKind: "airport" | "station";
@@ -657,7 +657,7 @@ export interface components {
             id: string;
             kind: components["schemas"]["LocationKind"];
             /**
-             * @description IATA для аэропорта
+             * @description IATA-код для аэропорта; внутренний код вокзала для station
              * @example SVO
              */
             code: string;
@@ -677,15 +677,22 @@ export interface components {
             timezone: string;
         };
         /**
-         * @description Задел под train; сейчас только flight
+         * @description flight — самолёт, train — поезд (ручной рейс, без поиска у поставщика)
          * @enum {string}
          */
-        TransportMode: "flight";
+        TransportMode: "flight" | "train";
         /** @enum {string} */
         TripStatus: "scheduled" | "delayed" | "departed" | "landed" | "cancelled" | "unknown";
         TripInput: {
             mode: components["schemas"]["TransportMode"];
-            /** @example SU 1234 */
+            /**
+             * @description Номер рейса по виду транспорта. `flight` — `^[A-Za-z0-9]{2,3}\s?\d{1,5}$`
+             *     (например `SU 1234`); `train` — `^\d{3,4}\s?[А-Яа-яЁёA-Za-z]?$`
+             *     (например `001А`, `724`, `7001`). Бэкенд убирает пробелы и приводит
+             *     к верхнему регистру; латинские буквы-двойники в номере поезда
+             *     заменяются на кириллицу.
+             * @example SU 1234
+             */
             number: string;
             /** Format: uuid */
             departure_location_id: string;
@@ -693,15 +700,19 @@ export interface components {
             arrival_location_id: string;
             /**
              * Format: date-time
-             * @description Без смещения — трактуется в таймзоне аэропорта вылета
+             * @description Без смещения — трактуется в таймзоне точки отправления
              */
             scheduled_departure: string;
             /**
              * Format: date-time
-             * @description Без смещения — трактуется в таймзоне аэропорта прилёта; > scheduled_departure
+             * @description Без смещения — трактуется в таймзоне точки прибытия; > scheduled_departure
              */
             scheduled_arrival: string;
         };
+        /**
+         * @description Частичное обновление. Вид транспорта (`mode`) не меняется: для смены
+         *     удалите рейс и создайте новый.
+         */
         TripUpdate: {
             number?: string;
             /** Format: uuid */
@@ -718,7 +729,7 @@ export interface components {
              */
             estimated_arrival?: string | null;
         };
-        /** @description Транспортный рейс. Время отдаётся со смещением своего аэропорта */
+        /** @description Транспортный рейс (самолёт или поезд). Время отдаётся со смещением пояса своей точки */
         Trip: {
             /** Format: uuid */
             id: string;
@@ -726,7 +737,7 @@ export interface components {
             event_id: string;
             mode: components["schemas"]["TransportMode"];
             /**
-             * @description Нормализованный: без пробелов, верхний регистр
+             * @description Нормализованный: без пробелов, верхний регистр; для поезда — например 001А
              * @example SU1234
              */
             number: string;
@@ -811,6 +822,7 @@ export interface components {
             /** @enum {integer} */
             passengers: 1 | 2;
             baggage_count: number;
+            trip_mode: components["schemas"]["TransportMode"];
             trip_number: string;
             /** Format: date-time */
             effective_arrival: string;
@@ -1224,7 +1236,7 @@ export interface operations {
     searchLocations: {
         parameters: {
             query: {
-                /** @description IATA-код, город или название, от 2 символов */
+                /** @description Код, город или название, от 2 символов */
                 q: string;
                 kind?: components["schemas"]["LocationKind"];
             };

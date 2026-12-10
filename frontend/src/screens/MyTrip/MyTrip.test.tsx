@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { MyTrip as MyTripData } from '../../api/types';
 import { EVENT_ID, makeEvent } from '../../test/events';
-import { makeContact } from '../../test/fixtures';
+import { makeContact, makeTrainTrip } from '../../test/fixtures';
 import { makeApplication, makeMember, makeMyTrip, makeTransfer } from '../../test/myTrip';
 import { renderRoute } from '../../test/render';
 import { MyTrip } from './MyTrip';
@@ -94,6 +94,7 @@ const assigned = (overrides: Partial<MyTripData> = {}) =>
         makeMember({
           application_id: 'anton',
           contact: makeContact({ first_name: 'Антон', last_name: 'Максимов', username: 'anton' }),
+          trip_mode: 'flight',
           trip_number: 'SU1108',
           effective_arrival: '2026-08-22T12:40:00+03:00',
           passengers: 2,
@@ -124,6 +125,7 @@ describe('MyTrip', () => {
       expect(screen.getByText('Слёт в Геленджике')).toBeInTheDocument();
       expect(screen.getByText('22 августа · 2 чемодана')).toBeInTheDocument();
       expect(screen.getByText('Ждём у стойки информации')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Как найтись в аэропорту' })).toBeInTheDocument();
       expect(screen.getByText('Куда едем: Геленджик, ул. Курортная, 1')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Я на месте/ })).not.toBeInTheDocument();
       expect(screen.queryByText('Заказ такси')).not.toBeInTheDocument();
@@ -137,6 +139,14 @@ describe('MyTrip', () => {
     it('после прилёта', async () => {
       renderMyTrip(makeMyTrip(), '2026-08-22T13:00:00+03:00');
       expect(await title('Добро пожаловать в Геленджик')).toBeInTheDocument();
+    });
+
+    it('поезд: «До отправления», вокзал и карточка поезда', async () => {
+      renderMyTrip(makeMyTrip({ application: makeApplication({ trip: makeTrainTrip() }) }));
+      expect(await title('До отправления 2 дня')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Как найтись на вокзале' })).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+      expect(screen.getByText('Москва, MOW-LEN')).toBeInTheDocument();
     });
 
     it('раз в минуту заголовок пересчитывается', async () => {
@@ -155,6 +165,10 @@ describe('MyTrip', () => {
     expect(screen.getByText('22–24 августа 2026')).toBeInTheDocument();
     expect(screen.getByText('Заполните заявку — мы подберём попутчиков')).toBeInTheDocument();
     expect(screen.getByText('Ждём у стойки информации')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Как найтись' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: /в аэропорту|на вокзале/ }),
+    ).not.toBeInTheDocument();
     await click(/Заполнить заявку/);
     expect(screen.getByTestId('wizard')).toHaveTextContent(`${GROUP}/apply`);
   });
@@ -277,6 +291,15 @@ describe('MyTrip', () => {
       expect(screen.queryByRole('button', { name: /Поеду один/ })).not.toBeInTheDocument();
       await click(/Найти попутчиков/);
       expect(api.resumeSearch).toHaveBeenCalledWith(EVENT_ID);
+    });
+
+    it('solo с поездом: «Когда приедете…»', async () => {
+      renderMyTrip(
+        makeMyTrip({
+          application: makeApplication({ status: 'solo', trip: makeTrainTrip() }),
+        }),
+      );
+      expect(await screen.findByText(/Когда приедете, отправляйтесь/)).toBeInTheDocument();
     });
 
     it('cancelled: «Участие отменено» → «Вернуться в поиск»', async () => {

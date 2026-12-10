@@ -304,10 +304,10 @@ describe('хуки', () => {
     ]);
   });
 
-  it('useLocations: короче 2 символов запрос не уходит', async () => {
+  it('useLocations: короче 2 символов запрос не уходит, вид точки — в ключе и запросе', async () => {
     const { wrapper } = setup();
     api.GET.mockResolvedValue(ok([]));
-    const { result, rerender } = renderHook(({ q }) => useLocations(q), {
+    const { result, rerender } = renderHook(({ q }) => useLocations(q, 'airport'), {
       wrapper,
       initialProps: { q: 'S' },
     });
@@ -317,6 +317,16 @@ describe('хуки', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(api.GET).toHaveBeenCalledWith('/locations', {
       params: { query: { q: 'SV', kind: 'airport' } },
+    });
+  });
+
+  it('useLocations: для поезда ищет вокзалы', async () => {
+    const { wrapper } = setup();
+    api.GET.mockResolvedValue(ok([]));
+    const { result } = renderHook(() => useLocations('Мос', 'station'), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(api.GET).toHaveBeenCalledWith('/locations', {
+      params: { query: { q: 'Мос', kind: 'station' } },
     });
   });
 

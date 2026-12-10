@@ -6,7 +6,7 @@ import { ApiError } from '../../api/errors';
 import type { Me } from '../../api/me';
 import type { Application, Trip } from '../../api/types';
 import { EVENT_ID } from '../../test/events';
-import { GDZ, SVO, makeTrip } from '../../test/fixtures';
+import { GDZ, SVO, makeTrainTrip, makeTrip } from '../../test/fixtures';
 import { renderRoute } from '../../test/render';
 import { ApplicationWizard } from './ApplicationWizard';
 
@@ -84,6 +84,7 @@ const u6night = makeTrip({
   scheduled_arrival: '2026-08-22T03:00:00+03:00',
   effective_arrival: '2026-08-22T03:00:00+03:00',
 });
+const train = makeTrainTrip();
 
 function makeApplication(overrides: Partial<Application> = {}): Application {
   return {
@@ -153,15 +154,12 @@ describe('ApplicationWizard', () => {
     renderWizard();
     expect(await heading('Ваши данные')).toBeInTheDocument();
     expect(screen.getByText('Шаг 1 из 5')).toBeInTheDocument();
-
     await profileNext();
-    expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
-    expect(
-      screen.getByText('Выберите город, из которого летите рейсом в Геленджик'),
-    ).toBeInTheDocument();
+    expect(await heading('Откуда едете?')).toBeInTheDocument();
+    expect(screen.getByText('Выберите город, из которого едете в Геленджик')).toBeInTheDocument();
     const options = screen.getAllByRole('button').map((b) => b.textContent);
     expect(options).toEqual([
-      expect.stringContaining('Найти по номеру рейса'),
+      expect.stringContaining('Найти по номеру рейса или поезда'),
       expect.stringContaining('Екатеринбург'),
       expect.stringContaining('Москва'),
     ]);
@@ -205,6 +203,32 @@ describe('ApplicationWizard', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent(GROUP);
   });
 
+  it('поезд: список, шаги «Едете/Еду» и сводка по режиму', async () => {
+    api.fetchEventTrips.mockResolvedValue([su1148, su1150, u6night, train]);
+    renderWizard();
+    await profileNext();
+    await click('Москва');
+    await heading('Выберите рейс');
+    await click(/001А/);
+
+    expect(await heading('Едете с кем-то?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Нет, еду один/ })).toBeInTheDocument();
+    await click(/Нет, еду один/);
+
+    expect(await heading('Багаж')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Еду с багажом/ })).toBeInTheDocument();
+    expect(screen.getByText('Сразу выйду из зоны прибытия')).toBeInTheDocument();
+    await click(/Только ручная кладь/);
+
+    expect(await heading('Сколько готовы ждать попутчиков?')).toBeInTheDocument();
+    expect(screen.getByText(/по времени прибытия по расписанию/)).toBeInTheDocument();
+    await click('Не хочу ждать');
+
+    expect(await heading('Всё верно?')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+    expect(screen.getByText('Еду один')).toBeInTheDocument();
+  });
+
   it('открыт первым: после отправки — на группу с заменой', async () => {
     const { router } = renderWizard(APPLY, []);
     await pickMoscowFlight();
@@ -236,12 +260,12 @@ describe('ApplicationWizard', () => {
   describe('поиск по номеру', () => {
     async function search(number: string, date: string) {
       await profileNext();
-      await click(/Найти по номеру рейса/);
+      await click(/Найти по номеру рейса или поезда/);
       const next = await screen.findByRole('button', { name: /Далее/ });
       expect(next).toBeDisabled();
-      await userEvent.type(screen.getByLabelText('Номер рейса'), number);
+      await userEvent.type(screen.getByLabelText('Номер рейса или поезда'), number);
       expect(next).toBeDisabled();
-      await userEvent.type(screen.getByLabelText('Дата'), date);
+      await userEvent.type(screen.getByLabelText('Дата отправления'), date);
       expect(next).toBeEnabled();
       await userEvent.click(next);
     }
@@ -254,7 +278,7 @@ describe('ApplicationWizard', () => {
 
       // «Нет» — назад к вводу, значения сохранены.
       await click('Нет');
-      expect(await screen.findByLabelText('Номер рейса')).toHaveValue('u6 115');
+      expect(await screen.findByLabelText('Номер рейса или поезда')).toHaveValue('u6 115');
       await click(/Далее/);
       await click('Да');
       expect(await heading('Летите с кем-то?')).toBeInTheDocument();
@@ -270,7 +294,7 @@ describe('ApplicationWizard', () => {
         ),
       ).toBeInTheDocument();
       await click(/Назад/);
-      expect(await screen.findByLabelText('Номер рейса')).toHaveValue('U6115');
+      expect(await screen.findByLabelText('Номер рейса или поезда')).toHaveValue('U6115');
     });
 
     it('несколько совпадений — список', async () => {
@@ -316,6 +340,22 @@ describe('ApplicationWizard', () => {
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('region', { name: 'Рейс SU 1148' })).toBeInTheDocument();
+    });
+
+    it('поездной номер ищется локально: поставщика не зовём, скелетона «ищем» нет', async () => {
+      api.fetchEventTrips.mockResolvedValue([su1148, train]);
+      const pending = new Promise<Trip[]>(() => {});
+      api.searchFlights.mockReturnValue(pending);
+      renderWizard();
+      await search('001А', '2026-08-22');
+
+      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+      expect(api.searchFlights).not.toHaveBeenCalled();
+      expect(screen.queryByText('Проверяем расписание у поставщика')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+
+      await click('Да');
+      expect(await heading('Едете с кем-то?')).toBeInTheDocument();
     });
   });
 
@@ -517,7 +557,7 @@ describe('ApplicationWizard', () => {
     pressBack();
     expect(await heading('Выберите рейс')).toBeInTheDocument();
     pressBack();
-    expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
+    expect(await heading('Откуда едете?')).toBeInTheDocument();
     pressBack();
     expect(await heading('Ваши данные')).toBeInTheDocument();
     pressBack();
@@ -537,9 +577,11 @@ describe('ApplicationWizard', () => {
     await profileNext();
     expect(await screen.findByText('Организатор ещё не добавил рейсы')).toBeInTheDocument();
     expect(
-      screen.getByText('Можно найти рейс по номеру и дате или написать организатору'),
+      screen.getByText('Можно найти рейс или поезд по номеру и дате или написать организатору'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Найти по номеру рейса/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Найти по номеру рейса или поезда/ }),
+    ).toBeInTheDocument();
     api.fetchEventTrips.mockResolvedValue([su1148]);
     await click('Обновить');
     expect(await screen.findByRole('button', { name: 'Москва' })).toBeInTheDocument();
@@ -555,9 +597,9 @@ describe('ApplicationWizard', () => {
     api.searchFlights.mockResolvedValue([providerTrip]);
     renderWizard();
     await profileNext();
-    await click(/Найти по номеру рейса/);
-    await userEvent.type(screen.getByLabelText('Номер рейса'), 'SU1234');
-    await userEvent.type(screen.getByLabelText('Дата'), '2026-08-22');
+    await click(/Найти по номеру рейса или поезда/);
+    await userEvent.type(screen.getByLabelText('Номер рейса или поезда'), 'SU1234');
+    await userEvent.type(screen.getByLabelText('Дата отправления'), '2026-08-22');
     await click(/Далее/);
     expect(await heading('Это ваш рейс?')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
@@ -602,7 +644,7 @@ describe('ApplicationWizard', () => {
       await submitWith(
         new ApiError(422, 'VALIDATION_ERROR', 'Неверные данные', { trip_id: 'Рейс не найден' }),
       );
-      expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
+      expect(await heading('Откуда едете?')).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Этот рейс больше недоступен — выберите другой',
       );

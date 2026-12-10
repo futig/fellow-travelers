@@ -133,7 +133,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
             rows={2}
             value={values.meeting_address}
             onChange={(v) => setAddress('meeting_address', 'meeting_coords', v)}
-            placeholder="Аэропорт, терминал, ориентир"
+            placeholder="Аэропорт, вокзал, терминал"
             maxLength={ADDRESS_MAX}
             error={errorOf('meeting_address')}
             required
@@ -206,7 +206,7 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
             rows={4}
             value={values.meeting_instruction}
             onChange={(v) => set('meeting_instruction', v)}
-            placeholder="Например: после прилёта идите к стойке информации у выхода № 3"
+            placeholder="Например: после прилёта или прибытия поезда идите к стойке информации у выхода № 3"
             maxLength={INSTRUCTION_MAX}
             error={errorOf('meeting_instruction')}
             required

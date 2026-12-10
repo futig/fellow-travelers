@@ -7,16 +7,16 @@ import { plural } from '../../lib/datetime';
 import { useBack, useReplaceSearch } from '../../lib/useBack';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
-import { FlightInfo } from '../../ui/FlightInfo/FlightInfo';
 import { Icon } from '../../ui/Icon/Icon';
 import { Screen } from '../../ui/Screen/Screen';
 import { ScreenHeader } from '../../ui/ScreenHeader/ScreenHeader';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
+import { TripInfo } from '../../ui/TripInfo/TripInfo';
 import { EventErrorScreen, NotAdminScreen } from '../ErrorScreen/EventErrorScreen';
 import { AdminBackButton } from '../AdminHub/AdminBackButton';
 import {
   readTripFilters,
-  setTripAirport,
+  setTripArrival,
   toggleTripStatus,
   TRIP_STATUS_FILTERS,
 } from '../AdminHub/admin';
@@ -24,8 +24,8 @@ import styles from './Trips.module.css';
 
 const PEOPLE = ['человек', 'человека', 'человек'] as const;
 
-/** Уникальные аэропорты прилёта рейсов — для фильтра. */
-function arrivalAirports(trips: readonly Trip[]): { id: string; label: string }[] {
+/** Уникальные точки прибытия рейсов — для фильтра. */
+function arrivalPoints(trips: readonly Trip[]): { id: string; label: string }[] {
   const byId = new Map<string, string>();
   for (const trip of trips) {
     byId.set(
@@ -48,16 +48,16 @@ export function Trips() {
   const event = useEvent(eventId);
   const isAdmin = event.data?.is_admin === true;
   const board = useAdminBoard(eventId, {}, { enabled: isAdmin });
-  const airportSelectId = useId();
-  const { status, airport } = readTripFilters(searchParams);
+  const arrivalSelectId = useId();
+  const { status, arrival } = readTripFilters(searchParams);
   const selectedStatuses = new Set(status);
-  const filtered = status.length > 0 || airport !== undefined;
+  const filtered = status.length > 0 || arrival !== undefined;
   const allTrips = board.data?.trips ?? [];
-  const airports = arrivalAirports(allTrips.map((item) => item.trip));
+  const points = arrivalPoints(allTrips.map((item) => item.trip));
   const visible = allTrips.filter(
     (item) =>
       (status.length === 0 || status.includes(item.trip.status)) &&
-      (!airport || item.trip.arrival_location.id === airport),
+      (!arrival || item.trip.arrival_location.id === arrival),
   );
   const base = `/events/${eventId}/admin/trips`;
 
@@ -113,23 +113,23 @@ export function Trips() {
             ))}
           </fieldset>
           <div className={styles.select}>
-            <label className={styles.selectLabel} htmlFor={airportSelectId}>
-              Аэропорт прилёта
+            <label className={styles.selectLabel} htmlFor={arrivalSelectId}>
+              Точка прибытия
             </label>
             <select
-              id={airportSelectId}
+              id={arrivalSelectId}
               className={styles.selectInput}
-              value={airport ?? ''}
-              onChange={(e) => replaceSearch(setTripAirport(searchParams, e.target.value))}
+              value={arrival ?? ''}
+              onChange={(e) => replaceSearch(setTripArrival(searchParams, e.target.value))}
             >
-              <option value="">Все аэропорты</option>
-              {airports.map((item) => (
+              <option value="">Все точки</option>
+              {points.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.label}
                 </option>
               ))}
-              {airport && !airports.some((item) => item.id === airport) && (
-                <option value={airport}>Выбранный аэропорт</option>
+              {arrival && !points.some((item) => item.id === arrival) && (
+                <option value={arrival}>Выбранная точка</option>
               )}
             </select>
           </div>
@@ -141,7 +141,7 @@ export function Trips() {
             text={
               filtered
                 ? 'Измените фильтры или добавьте рейсы группы'
-                : 'Добавьте рейсы, которыми летят участники'
+                : 'Добавьте рейсы, которыми едут участники'
             }
           />
         ) : (
@@ -149,7 +149,7 @@ export function Trips() {
             {visible.map((item: BoardTrip) => (
               <li key={item.trip.id}>
                 <article className={styles.card} aria-label={`Рейс ${item.trip.number}`}>
-                  <FlightInfo
+                  <TripInfo
                     trip={item.trip}
                     bare
                     onEdit={() => void navigate(`${base}/${item.trip.id}`)}

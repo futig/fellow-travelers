@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { Board } from '../../api/types';
 import { EVENT_ID, makeEvent } from '../../test/events';
-import { makeTrip } from '../../test/fixtures';
+import { SPB_MOS, makeTrainTrip, makeTrip } from '../../test/fixtures';
 import { renderRoute } from '../../test/render';
 import { Trips } from './Trips';
 
@@ -34,6 +34,7 @@ const TRIP_2 = makeTrip({
     code: 'AER',
   },
 });
+const TRAIN = makeTrainTrip({ id: 'trip-train', arrival_location: SPB_MOS });
 
 const BOARD: Board = {
   counters: {
@@ -47,6 +48,7 @@ const BOARD: Board = {
   trips: [
     { trip: TRIP, people: 2, application_ids: ['app-1'] },
     { trip: TRIP_2, people: 0, application_ids: [] },
+    { trip: TRAIN, people: 0, application_ids: [] },
   ],
 };
 
@@ -106,19 +108,32 @@ describe('Trips (Рейсы и табло)', () => {
     expect(api.fetchAdminBoard).toHaveBeenCalledTimes(1);
   });
 
-  it('фильтр аэропорта — на клиенте; фильтры из URL переживают ремоунт', async () => {
-    const first = renderTrips('?airport=loc-2');
-    expect(await screen.findByRole('combobox', { name: 'Аэропорт прилёта' })).toHaveValue('loc-2');
+  it('фильтр точки прибытия — на клиенте; фильтры из URL переживают ремоунт', async () => {
+    const first = renderTrips('?arrival=loc-2');
+    expect(await screen.findByRole('combobox', { name: 'Точка прибытия' })).toHaveValue('loc-2');
     expect(screen.getByRole('article', { name: 'Рейс U6219' })).toBeInTheDocument();
     expect(screen.queryByRole('article', { name: 'Рейс SU1148' })).not.toBeInTheDocument();
     first.unmount();
 
-    renderTrips('?status=scheduled&airport=loc-2');
+    renderTrips('?status=scheduled&arrival=loc-2');
     expect(await screen.findByRole('button', { name: 'По расписанию' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByRole('combobox', { name: 'Аэропорт прилёта' })).toHaveValue('loc-2');
+    expect(screen.getByRole('combobox', { name: 'Точка прибытия' })).toHaveValue('loc-2');
+  });
+
+  it('вокзал в фильтре: «Санкт-Петербург · SPB-MOS» и поезд на табло', async () => {
+    const { router } = renderTrips();
+    const select = await screen.findByRole('combobox', { name: 'Точка прибытия' });
+    expect(
+      within(select).getByRole('option', { name: 'Санкт-Петербург · SPB-MOS' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Рейс 001А' })).toBeInTheDocument();
+    await userEvent.selectOptions(select, SPB_MOS.id);
+    expect(router.state.location.search).toBe(`?arrival=${SPB_MOS.id}`);
+    expect(screen.getByRole('article', { name: 'Рейс 001А' })).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: 'Рейс SU1148' })).not.toBeInTheDocument();
   });
 
   it('«Участники рейса» ведёт на фильтр по рейсу', async () => {
@@ -143,7 +158,7 @@ describe('Trips (Рейсы и табло)', () => {
     api.fetchAdminBoard.mockResolvedValue({ counters: BOARD.counters, trips: [] });
     renderTrips();
     expect(await screen.findByText('Рейсов пока нет')).toBeInTheDocument();
-    expect(screen.getByText('Добавьте рейсы, которыми летят участники')).toBeInTheDocument();
+    expect(screen.getByText('Добавьте рейсы, которыми едут участники')).toBeInTheDocument();
   });
 
   it('«К управлению группой» возвращает назад', async () => {

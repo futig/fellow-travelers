@@ -102,7 +102,7 @@
   height: 32px;
 }
 
-.plane {
+.mode {
   flex-shrink: 0;
   color: var(--text-pale);
 }

@@ -11,14 +11,15 @@ import {
 import { useMe } from '../../api/hooks';
 import type { ApplicationInput, Trip } from '../../api/types';
 import { formatBaggage, formatName, formatPhone, formatWait } from '../../lib/format';
+import { type TripMode, tripWords } from '../../lib/trip';
 import { getInitDataPhotoUrl } from '../../lib/telegram';
 import { Avatar } from '../../ui/Avatar/Avatar';
 import { Button } from '../../ui/Button/Button';
-import { FlightInfo } from '../../ui/FlightInfo/FlightInfo';
 import { Icon } from '../../ui/Icon/Icon';
 import { Option } from '../../ui/Option/Option';
 import { Screen } from '../../ui/Screen/Screen';
 import { Skeleton } from '../../ui/Skeleton/Skeleton';
+import { TripInfo } from '../../ui/TripInfo/TripInfo';
 import styles from './ApplicationWizard.module.css';
 import { WizardHeader } from './WizardHeader';
 
@@ -42,11 +43,15 @@ interface Props {
   error: SubmitError | null;
 }
 
-function companionRow(input: ApplicationInput): { icon: LucideIcon; title: string } {
+function companionRow(
+  input: ApplicationInput,
+  mode: TripMode,
+): { icon: LucideIcon; title: string } {
   if (input.seek_companions === false) return { icon: UserX, title: 'Не ищу попутчиков' };
+  const firstPerson = tripWords(mode).firstPerson;
   return input.with_companion
-    ? { icon: Users, title: 'Лечу с +1' }
-    : { icon: User, title: 'Лечу один' };
+    ? { icon: Users, title: `${firstPerson} с +1` }
+    : { icon: User, title: `${firstPerson} один` };
 }
 
 function capitalize(text: string): string {
@@ -83,7 +88,7 @@ export function ReviewStep({
   pending,
   error,
 }: Props) {
-  const companion = companionRow(input);
+  const companion = companionRow(input, trip.mode);
   const baggage = capitalize(formatBaggage(input.baggage_count));
   const wait =
     input.max_wait_minutes > 0
@@ -118,7 +123,7 @@ export function ReviewStep({
           <ProfileRow onEdit={() => onEdit('profile')} />
         </li>
         <li>
-          <FlightInfo trip={trip} onEdit={() => onEdit('flight')} editLabel="Изменить рейс" />
+          <TripInfo trip={trip} onEdit={() => onEdit('flight')} editLabel="Изменить рейс" />
         </li>
         {row('companion', companion.icon, companion.title)}
         {row('baggage', input.baggage_count > 0 ? Luggage : Backpack, baggage)}

@@ -7,7 +7,7 @@ import type {
   TripStatus,
 } from '../../api/types';
 import { formatOffsetTime } from '../../lib/datetime';
-import { formatFlightNumber } from '../../lib/format';
+import { formatTripNumber } from '../../lib/trip';
 import { everyoneAtMeetingPoint } from '../MyTrip/phase';
 
 // ---------- Вкладки и фильтры в query-параметрах хаба ----------
@@ -73,23 +73,23 @@ export function setTab(params: URLSearchParams, tab: AdminTab): URLSearchParams 
 export const TRIP_STATUS_FILTERS: readonly { id: TripStatus; label: string }[] = [
   { id: 'scheduled', label: 'По расписанию' },
   { id: 'delayed', label: 'Задержаны' },
-  { id: 'departed', label: 'Вылетели' },
-  { id: 'landed', label: 'Прилетели' },
+  { id: 'departed', label: 'Отправились' },
+  { id: 'landed', label: 'Прибыли' },
   { id: 'cancelled', label: 'Отменены' },
   { id: 'unknown', label: 'Нет данных' },
 ];
 
 const TRIP_STATUS_IDS = new Set<string>(TRIP_STATUS_FILTERS.map((s) => s.id));
 
-/** Фильтры рейсов из `?status=…&airport=…`; неизвестные статусы отбрасываем. */
+/** Фильтры рейсов из `?status=…&arrival=…`; неизвестные статусы отбрасываем. */
 export function readTripFilters(params: URLSearchParams): {
   status: TripStatus[];
-  airport?: string;
+  arrival?: string;
 } {
   const selected = new Set(params.getAll('status').filter((s) => TRIP_STATUS_IDS.has(s)));
   const status = TRIP_STATUS_FILTERS.map((s) => s.id).filter((id) => selected.has(id));
-  const airport = params.get('airport') ?? undefined;
-  return airport ? { status, airport } : { status };
+  const arrival = params.get('arrival') ?? undefined;
+  return arrival ? { status, arrival } : { status };
 }
 
 /** Новые параметры с переключённым статусом рейса (остальные параметры сохраняются). */
@@ -104,17 +104,17 @@ export function toggleTripStatus(params: URLSearchParams, status: TripStatus): U
   return result;
 }
 
-/** Новые параметры с аэропортом прилёта; пустая строка — без фильтра. */
-export function setTripAirport(params: URLSearchParams, locationId: string): URLSearchParams {
+/** Новые параметры с точкой прибытия; пустая строка — без фильтра. */
+export function setTripArrival(params: URLSearchParams, locationId: string): URLSearchParams {
   const result = new URLSearchParams(params);
-  if (locationId) result.set('airport', locationId);
-  else result.delete('airport');
+  if (locationId) result.set('arrival', locationId);
+  else result.delete('arrival');
   return result;
 }
 
 // ---------- Участники ----------
 
-/** Сначала с заявкой — по фактическому прилёту, затем без заявки (порядок сервера сохраняется). */
+/** Сначала с заявкой — по фактическому прибытию, затем без заявки (порядок сервера сохраняется). */
 export function sortParticipants(participants: readonly AdminParticipant[]): AdminParticipant[] {
   const arrival = (p: AdminParticipant) =>
     p.application ? Date.parse(p.application.trip.effective_arrival) : Number.POSITIVE_INFINITY;
@@ -153,13 +153,13 @@ export interface AdminMemberCaption {
 }
 
 /**
- * Подпись участника трансфера для админа: рейс и прилёт (время — в смещении из `effective_arrival`,
- * то есть в поясе аэропорта прилёта) и отметка.
+ * Подпись участника трансфера для админа: рейс и прибытие (время — в смещении из `effective_arrival`,
+ * то есть в поясе точки прибытия) и отметка.
  */
 export function adminMemberCaption(member: TransferMember): AdminMemberCaption {
   const text = member.is_me
     ? 'Это вы'
-    : `${formatFlightNumber(member.trip_number)} • ${formatOffsetTime(member.effective_arrival)}`;
+    : `${formatTripNumber(member.trip_number, member.trip_mode)} • ${formatOffsetTime(member.effective_arrival)}`;
   if (member.departed_at) return { text, mark: { text: 'Уехал', tone: 'soft' } };
   if (member.at_meeting_point) return { text, mark: { text: 'На месте', tone: 'success' } };
   return { text, mark: null };

@@ -1,13 +1,13 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { makeTrip } from '../../test/fixtures';
-import { FlightOption } from '../FlightOption/FlightOption';
-import { FlightInfo } from './FlightInfo';
+import { makeTrainTrip, makeTrip } from '../../test/fixtures';
+import { TripOption } from '../TripOption/TripOption';
+import { TripInfo } from './TripInfo';
 
-describe('FlightInfo', () => {
+describe('TripInfo', () => {
   it('по расписанию: номер, дата · багаж, времена, города', () => {
-    render(<FlightInfo trip={makeTrip()} baggageCount={2} />);
+    render(<TripInfo trip={makeTrip()} baggageCount={2} />);
     expect(screen.getByText('SU 1148')).toBeInTheDocument();
     expect(screen.getByText('22 августа · 2 чемодана')).toBeInTheDocument();
     expect(screen.getByText(/08:40/)).toBeInTheDocument();
@@ -17,10 +17,11 @@ describe('FlightInfo', () => {
     expect(screen.getByText(/Расписание внесено организатором/)).toBeInTheDocument();
     expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(document.querySelector('.lucide-plane')).not.toBeNull();
   });
 
   it('данные поставщика отмечены и содержат время обновления', () => {
-    render(<FlightInfo trip={makeTrip({ source: 'provider' })} />);
+    render(<TripInfo trip={makeTrip({ source: 'provider' })} />);
     expect(screen.getByText(/Данные поставщика/)).toBeInTheDocument();
     expect(screen.getByText(/обновлено 1 августа, 13:00/)).toBeInTheDocument();
   });
@@ -30,7 +31,7 @@ describe('FlightInfo', () => {
       estimated_arrival: '2026-08-22T13:10:00+03:00',
       effective_arrival: '2026-08-22T13:10:00+03:00',
     });
-    render(<FlightInfo trip={trip} />);
+    render(<TripInfo trip={trip} />);
     expect(screen.getByText('● Задержан')).toBeInTheDocument();
     expect(screen.getByText(/13:10/)).toHaveClass('late');
     expect(screen.getByText(/12:25/).closest('s')).not.toBeNull();
@@ -38,7 +39,7 @@ describe('FlightInfo', () => {
   });
 
   it('status=delayed без расчётного времени: «Задержан», без зачёркнутого времени', () => {
-    render(<FlightInfo trip={makeTrip({ status: 'delayed' })} />);
+    render(<TripInfo trip={makeTrip({ status: 'delayed' })} />);
     expect(screen.getByText('● Задержан')).toBeInTheDocument();
     expect(screen.getByText(/12:25/).closest('s')).toBeNull();
     expect(screen.getAllByText(/12:25/)).toHaveLength(1);
@@ -46,7 +47,7 @@ describe('FlightInfo', () => {
 
   it('status=delayed, расчётное совпадает с плановым: без зачёркнутого времени', () => {
     const trip = makeTrip({ status: 'delayed', estimated_arrival: '2026-08-22T12:25:00+03:00' });
-    render(<FlightInfo trip={trip} />);
+    render(<TripInfo trip={trip} />);
     expect(screen.getByText('● Задержан')).toBeInTheDocument();
     expect(screen.getAllByText(/12:25/)).toHaveLength(1);
     expect(document.querySelector('s')).toBeNull();
@@ -57,7 +58,7 @@ describe('FlightInfo', () => {
       estimated_arrival: '2026-08-22T12:05:00+03:00',
       effective_arrival: '2026-08-22T12:05:00+03:00',
     });
-    render(<FlightInfo trip={trip} />);
+    render(<TripInfo trip={trip} />);
     expect(screen.getByText('● Прилетит раньше')).toHaveClass('success');
     expect(screen.queryByText(/Задержан/)).not.toBeInTheDocument();
     expect(screen.getByText(/12:05/)).not.toHaveClass('late');
@@ -69,7 +70,7 @@ describe('FlightInfo', () => {
       estimated_arrival: '2026-08-22T13:10:00+03:00',
       effective_arrival: '2026-08-22T13:10:00+03:00',
     };
-    const { unmount } = render(<FlightInfo trip={makeTrip({ ...late, status: 'landed' })} />);
+    const { unmount } = render(<TripInfo trip={makeTrip({ ...late, status: 'landed' })} />);
     expect(screen.getByText('● Прилетел')).toHaveClass('success');
     expect(screen.queryByText(/Задержан/)).not.toBeInTheDocument();
     unmount();
@@ -78,7 +79,7 @@ describe('FlightInfo', () => {
       estimated_arrival: '2026-08-22T12:05:00+03:00',
       effective_arrival: '2026-08-22T12:05:00+03:00',
     };
-    render(<FlightInfo trip={makeTrip({ ...early, status: 'cancelled' })} />);
+    render(<TripInfo trip={makeTrip({ ...early, status: 'cancelled' })} />);
     expect(screen.getByText('● Отменён')).toHaveClass('error');
     expect(screen.queryByText(/раньше/)).not.toBeInTheDocument();
   });
@@ -90,17 +91,55 @@ describe('FlightInfo', () => {
       scheduled_arrival: '2026-08-23T01:10:00+03:00',
       effective_arrival: '2026-08-23T01:10:00+03:00',
     });
-    render(<FlightInfo trip={trip} onEdit={onEdit} />);
+    render(<TripInfo trip={trip} onEdit={onEdit} />);
     expect(screen.getByText('+1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Изменить рейс' }));
     expect(onEdit).toHaveBeenCalledOnce();
   });
+
+  it('поезд: иконка, вокзалы, «Отправление/Прибытие» и статусы по режиму', () => {
+    const { unmount } = render(<TripInfo trip={makeTrainTrip()} />);
+    expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+    expect(screen.getByText('Москва, MOW-LEN')).toBeInTheDocument();
+    expect(screen.getByText('Санкт-Петербург, SPB-MOS')).toBeInTheDocument();
+    expect(screen.getByText('Отправление')).toHaveClass('srOnly');
+    expect(screen.getByText('Прибытие')).toHaveClass('srOnly');
+    expect(screen.getByText('● По расписанию')).toBeInTheDocument();
+    expect(document.querySelector('.lucide-train-front')).not.toBeNull();
+    unmount();
+
+    render(<TripInfo trip={makeTrainTrip({ status: 'departed' })} />);
+    expect(screen.getByText('● Отправился')).toBeInTheDocument();
+  });
+
+  it('поезд прибыл и прибывает раньше — формулировки поезда', () => {
+    const { unmount } = render(<TripInfo trip={makeTrainTrip({ status: 'landed' })} />);
+    expect(screen.getByText('● Прибыл')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <TripInfo
+        trip={makeTrainTrip({
+          estimated_arrival: '2026-08-23T08:05:00+03:00',
+          effective_arrival: '2026-08-23T08:05:00+03:00',
+        })}
+      />,
+    );
+    expect(screen.getByText('● Прибудет раньше')).toBeInTheDocument();
+  });
 });
 
-describe('FlightOption', () => {
+describe('TripOption', () => {
   it('номер и маршрут', () => {
-    render(<FlightOption trip={makeTrip()} onClick={() => {}} />);
+    render(<TripOption trip={makeTrip()} onClick={() => {}} />);
     expect(screen.getByRole('button', { name: /SU 1148/ })).toBeInTheDocument();
     expect(screen.getByText('08:40 SVO → 12:25 GDZ')).toBeInTheDocument();
+  });
+
+  it('поезд: номер без форматирования авиарейса и станции', () => {
+    render(<TripOption trip={makeTrainTrip()} withDate onClick={() => {}} />);
+    expect(screen.getByRole('button', { name: /001А · 22 августа/ })).toBeInTheDocument();
+    expect(screen.getByText('23:40 MOW-LEN → 08:20 SPB-MOS +1')).toBeInTheDocument();
+    expect(document.querySelector('.lucide-train-front')).not.toBeNull();
   });
 });

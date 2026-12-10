@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import type { WaitMinutes } from '../../api/types';
 import { formatWait } from '../../lib/format';
+import { type TripMode, tripWords } from '../../lib/trip';
 import { Button } from '../../ui/Button/Button';
 import { Form, FormFields, FormFooter } from '../../ui/Form/Form';
 import { Icon } from '../../ui/Icon/Icon';
@@ -32,26 +33,38 @@ import { WizardHeader } from './WizardHeader';
 const COMPANION_OPTIONS: {
   choice: CompanionChoice;
   icon: LucideIcon;
-  title: string;
-  subtitle?: string;
+  title: (mode: TripMode) => string;
+  subtitle?: (mode: TripMode) => string;
 }[] = [
-  { choice: 'alone', icon: User, title: 'Нет, лечу один' },
-  { choice: 'plusOne', icon: Users, title: 'Да, со мной +1' },
+  {
+    choice: 'alone',
+    icon: User,
+    title: (mode) => `Нет, ${tripWords(mode).firstPerson.toLowerCase()} один`,
+  },
+  { choice: 'plusOne', icon: Users, title: () => 'Да, со мной +1' },
   {
     choice: 'noSeek',
     icon: UserX,
-    title: 'Не искать попутчиков',
-    subtitle: 'Если вместе с вами летит больше 2 человек',
+    title: () => 'Не искать попутчиков',
+    subtitle: (mode) =>
+      `Если вместе с вами ${tripWords(mode).thirdPerson.toLowerCase()} больше 2 человек`,
   },
 ];
 
-/** Шаг 3 «Летите с кем-то?». */
-export function CompanionStep({ onChoose }: { onChoose: (choice: CompanionChoice) => void }) {
+/** Шаг 3 «Летите/Едете с кем-то?». */
+export function CompanionStep({
+  mode,
+  onChoose,
+}: {
+  mode: TripMode;
+  onChoose: (choice: CompanionChoice) => void;
+}) {
+  const words = tripWords(mode);
   return (
     <Screen>
       <WizardHeader
         step={3}
-        title="Летите с кем-то?"
+        title={`${words.secondPersonPlural} с кем-то?`}
         subtitle="Учтём при подборе попутчиков, чтобы все влезли в такси"
       />
       <ul className={styles.options}>
@@ -59,8 +72,8 @@ export function CompanionStep({ onChoose }: { onChoose: (choice: CompanionChoice
           <li key={choice}>
             <Option
               leading={<Icon icon={icon} size={24} />}
-              title={title}
-              subtitle={subtitle}
+              title={title(mode)}
+              subtitle={subtitle?.(mode)}
               onClick={() => onChoose(choice)}
             />
           </li>
@@ -74,12 +87,15 @@ const BAGGAGE_SUBTITLE = 'Учтём при подборе попутчиков,
 
 /** Шаг 4 «Багаж»: ручная кладь или с багажом (дальше — счётчик). */
 export function BaggageStep({
+  mode,
   onHandLuggage,
   onWithBaggage,
 }: {
+  mode: TripMode;
   onHandLuggage: () => void;
   onWithBaggage: () => void;
 }) {
+  const words = tripWords(mode);
   return (
     <Screen>
       <WizardHeader step={4} title="Багаж" subtitle={BAGGAGE_SUBTITLE} />
@@ -88,14 +104,14 @@ export function BaggageStep({
           <Option
             leading={<Icon icon={Backpack} size={24} />}
             title="Только ручная кладь"
-            subtitle="Сразу выйду из зоны прилёта"
+            subtitle={`Сразу выйду из зоны ${words.arrivalGenitive}`}
             onClick={onHandLuggage}
           />
         </li>
         <li>
           <Option
             leading={<Icon icon={Luggage} size={24} />}
-            title="Лечу с багажом"
+            title={`${words.firstPerson} с багажом`}
             subtitle="Буду ждать выдачу багажа"
             onClick={onWithBaggage}
           />
@@ -172,11 +188,12 @@ const WAIT_ERROR = 'От 1 минуты до 24 часов';
 interface WaitStepProps {
   /** Текущее значение при правке: не из готовых вариантов — сразу открыто «Другое время». */
   value?: WaitMinutes;
+  mode: TripMode;
   onChoose: (minutes: WaitMinutes) => void;
 }
 
 /** Шаг 5 «Сколько готовы ждать попутчиков?»: 0 / 15 / 30 или своё время до 24 часов. */
-export function WaitStep({ value, onChoose }: WaitStepProps) {
+export function WaitStep({ value, mode, onChoose }: WaitStepProps) {
   const isCustom = value !== undefined && !WAIT_PRESETS.includes(value);
   const [custom, setCustom] = useState(isCustom);
   const [parts, setParts] = useState<WaitParts>(
@@ -200,7 +217,7 @@ export function WaitStep({ value, onChoose }: WaitStepProps) {
       <WizardHeader
         step={5}
         title="Сколько готовы ждать попутчиков?"
-        subtitle="Будем искать по времени прилёта по расписанию. В одно такси посадим не больше трёх пассажиров"
+        subtitle={`Будем искать по времени ${tripWords(mode).arrivalGenitive} по расписанию. В одно такси посадим не больше трёх пассажиров`}
       />
       <ul className={styles.options}>
         {WAIT_PRESETS.map((minutes) => (
