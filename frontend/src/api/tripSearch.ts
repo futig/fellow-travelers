@@ -1,3 +1,4 @@
+import { compactTripNumber } from '../lib/trip';
 import { api } from './client';
 import { ensureInitData, unwrap } from './request';
 import type { ProviderTrip, ProviderTripInput, TransportMode, Trip } from './types';
@@ -24,9 +25,10 @@ export async function searchProviderTrips(
 ): Promise<ProviderTrip[]> {
   ensureInitData();
   const { number, ...route } = params;
-  const trimmed = number?.trim();
   // Пустой номер не отправляем: без него поставщик вернёт все рейсы маршрута на дату.
-  const query = trimmed ? { ...route, number: trimmed } : route;
+  // В API номер уходит без пробелов, хотя в поле ввода пробел разрешён.
+  const compact = number ? compactTripNumber(number) : '';
+  const query = compact ? { ...route, number: compact } : route;
   return unwrap(
     await api.GET('/events/{event_id}/trips/search', {
       params: { path: { event_id: eventId }, query },

@@ -4,6 +4,7 @@ import { useSaveProviderTrip, useSearchProviderTrips, useTrips } from '../../api
 import type { Location, ProviderTrip, Trip } from '../../api/types';
 import {
   arrivalPointLabel,
+  compactTripNumber,
   departurePointLabel,
   formatTripNumber,
   locationKindForMode,
@@ -211,7 +212,7 @@ function ProviderResults({ eventId, query, onPick, onBack }: ResultsProps) {
     departure_location_id: query.departure?.id ?? '',
     arrival_location_id: query.arrival?.id ?? '',
     date: query.date,
-    ...(query.number.trim() ? { number: query.number.trim() } : {}),
+    ...(query.number.trim() ? { number: compactTripNumber(query.number) } : {}),
   };
   const search = useSearchProviderTrips(eventId, params, { enabled: ready });
   const save = useSaveProviderTrip(eventId);

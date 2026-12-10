@@ -71,7 +71,7 @@ describe('TripForm', () => {
 
     await userEvent.clear(number);
     await userEvent.type(number, 'su 1148');
-    expect(number).toHaveValue('SU1148');
+    expect(number).toHaveValue('SU 1148');
     await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
     await pickPoint('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
     fireEvent.change(screen.getByLabelText('Вылет (местное время аэропорта вылета)'), {

@@ -436,7 +436,7 @@ describe('ApplicationWizard', () => {
       await openRouteSearch();
       await fillFlightRoute();
       await userEvent.type(screen.getByLabelText('Номер рейса'), 'su 1234');
-      expect(screen.getByLabelText('Номер рейса')).toHaveValue('SU1234');
+      expect(screen.getByLabelText('Номер рейса')).toHaveValue('SU 1234');
 
       await click('Найти');
       expect(await heading('Это ваш рейс?')).toBeInTheDocument();

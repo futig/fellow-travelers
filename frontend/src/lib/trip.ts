@@ -33,10 +33,18 @@ export function formatTripNumber(number: string, mode: TripMode): string {
   return mode === 'flight' ? formatFlightNumber(number) : number;
 }
 
-/** Ввод номера: без пробелов, верхний регистр. Транслитерацию поезда делает бэкенд. */
+/**
+ * Ввод номера: верхний регистр, ведущие пробелы убираем, несколько подряд — один.
+ * Хвостовой пробел сохраняем, иначе нельзя набрать «SU 1234». Транслитерацию поезда делает бэкенд.
+ */
 export function normalizeTripNumberInput(value: string, mode: TripMode): string {
   // Режим пока не меняет нормализацию: для поезда допустимы и кириллица, и латиница.
   void mode;
+  return value.replace(/^\s+/, '').replace(/\s+/g, ' ').toUpperCase();
+}
+
+/** Номер для отправки в API: верхний регистр без пробелов (бэкенд принимает и с пробелом). */
+export function compactTripNumber(value: string): string {
   return value.replace(/\s+/g, '').toUpperCase();
 }
 

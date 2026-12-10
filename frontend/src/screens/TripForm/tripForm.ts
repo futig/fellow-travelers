@@ -2,9 +2,9 @@ import type { Location, Trip, TripInput, TripUpdate } from '../../api/types';
 import { isoToLocalInput, localInputToApi } from '../../lib/datetime';
 import {
   arrivalPointLabel,
+  compactTripNumber,
   departurePointLabel,
   formatTripNumber,
-  normalizeTripNumberInput,
   tripNumberError,
   tripNumberPattern,
   type TripMode,
@@ -81,7 +81,7 @@ export function validateTripForm(v: TripFormValues): TripFormErrors {
 export function formToTripInput(v: TripFormValues): TripInput {
   return {
     mode: v.mode,
-    number: normalizeTripNumberInput(v.number, v.mode),
+    number: compactTripNumber(v.number),
     departure_location_id: v.departure?.id ?? '',
     arrival_location_id: v.arrival?.id ?? '',
     scheduled_departure: localInputToApi(v.departure_at) ?? '',
@@ -97,7 +97,7 @@ export function formToTripInput(v: TripFormValues): TripInput {
 export function formToTripUpdate(v: TripFormValues, trip: Trip): TripUpdate {
   const initial = tripToForm(trip);
   const body: TripUpdate = {};
-  const number = normalizeTripNumberInput(v.number, trip.mode);
+  const number = compactTripNumber(v.number);
   if (number !== trip.number) body.number = number;
 
   const departureChanged = v.departure?.id !== trip.departure_location.id;

@@ -5,6 +5,7 @@ import {
   arrivalPointLabel,
   arrivalTimeLabel,
   arrivesEarlierLabel,
+  compactTripNumber,
   departureActionLabel,
   departurePointLabel,
   departureTimeLabel,
@@ -88,9 +89,16 @@ describe('trip number helpers', () => {
     expect(formatTripNumber('001А', 'train')).toBe('001А');
   });
 
-  it('normalizeTripNumberInput: без пробелов, капсом', () => {
-    expect(normalizeTripNumberInput(' su 1148 ', 'flight')).toBe('SU1148');
-    expect(normalizeTripNumberInput(' 001 а ', 'train')).toBe('001А');
+  it('normalizeTripNumberInput: капсом, ведущие пробелы убраны, внутренний пробел один', () => {
+    expect(normalizeTripNumberInput(' su 1148', 'flight')).toBe('SU 1148');
+    expect(normalizeTripNumberInput(' 001  а', 'train')).toBe('001 А');
+    // хвостовой пробел не режем: иначе нельзя набрать «SU 1234»
+    expect(normalizeTripNumberInput('su ', 'flight')).toBe('SU ');
+  });
+
+  it('compactTripNumber: для отправки в API без пробелов', () => {
+    expect(compactTripNumber(' su 1148 ')).toBe('SU1148');
+    expect(compactTripNumber('001 а')).toBe('001А');
   });
 
   it('pattern и placeholder по режиму', () => {

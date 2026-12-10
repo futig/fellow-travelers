@@ -1,4 +1,4 @@
-import { History, Luggage, Plane, Send, Settings } from 'lucide-react';
+import { History, LayoutDashboard, Luggage, Send, Settings } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { isUnauthorized } from '../../api/errors';
 import { useEvent, useJoinAsParticipant, useTrips } from '../../api/hooks';
@@ -109,7 +109,7 @@ export function AdminHub() {
           </li>
           <li>
             <Option
-              leading={<Icon icon={Plane} size={24} />}
+              leading={<Icon icon={LayoutDashboard} size={24} />}
               title="Рейсы и табло"
               subtitle={tripsSubtitle}
               onClick={go('/admin/trips')}
