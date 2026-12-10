@@ -37,8 +37,8 @@ export async function searchProviderTrips(
 }
 
 /**
- * Сохранить выбранный рейс поставщика в группу. Повторное сохранение обновляет
- * существующий рейс. `404 TRIP_NOT_FOUND` — рейс больше не отдаётся поставщиком.
+ * Сохранить выбранный рейс поставщика в группу: к поставщику не ходим, все поля
+ * (включая времена) берём из preview. Повторное сохранение обновляет существующий рейс.
  */
 export async function saveProviderTrip(eventId: string, input: ProviderTripInput): Promise<Trip> {
   ensureInitData();

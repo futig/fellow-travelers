@@ -219,7 +219,7 @@ describe('API-функции', () => {
     });
   });
 
-  it('saveProviderTrip: тело ProviderTripInput, путь с event_id', async () => {
+  it('saveProviderTrip: тело ProviderTripInput с временами preview, путь с event_id', async () => {
     api.POST.mockResolvedValue(ok(makeTrip(), 201));
     const input = {
       mode: 'flight' as const,
@@ -227,7 +227,8 @@ describe('API-функции', () => {
       number: 'SU1234',
       departure_location_id: 'dep',
       arrival_location_id: 'arr',
-      date: '2026-08-22',
+      scheduled_departure: '2026-08-22T08:40:00+03:00',
+      scheduled_arrival: '2026-08-22T12:25:00+03:00',
     };
     const trip = await saveProviderTrip(EVENT_ID, input);
     expect(trip).toEqual(makeTrip());
@@ -365,7 +366,8 @@ describe('хуки', () => {
         number: 'SU1234',
         departure_location_id: 'dep',
         arrival_location_id: 'arr',
-        date: '2026-08-22',
+        scheduled_departure: '2026-08-22T08:40:00+03:00',
+        scheduled_arrival: '2026-08-22T12:25:00+03:00',
       }),
     );
     expect(invalidatedKeys(spy)).toEqual([

@@ -1,7 +1,8 @@
 """Поиск и сохранение рейсов поставщика: `GET .../trips/search` и `POST .../trips/provider`.
 
-Каждый ответ проверяется по контракту; поставщик подменяется фейком через
-`services.trips_provider.get_provider`, чтобы тесты не ходили в сеть.
+Каждый ответ проверяется по контракту; поиск подменяет поставщика фейком через
+`services.trips_provider.get_provider`, чтобы тесты не ходили в сеть. Сохранение
+поставщика не спрашивает: номер и времена берутся из preview.
 """
 
 import uuid
@@ -36,6 +37,12 @@ ON_DATE = "2026-11-12"
 ON_DATE_VALUE = date(2026, 11, 12)
 DEPARTURE_AT = datetime(2026, 11, 12, 7, 0, tzinfo=UTC)
 ARRIVAL_AT = datetime(2026, 11, 12, 9, 0, tzinfo=UTC)
+# те же моменты в поясах точек: SVX — UTC+5, SVO — UTC+3
+DEPARTURE_LOCAL = "2026-11-12T12:00:00+05:00"
+ARRIVAL_LOCAL = "2026-11-12T12:00:00+03:00"
+# Москва и Петербург — один пояс UTC+3
+TRAIN_DEPARTURE_LOCAL = "2026-11-12T08:00:00+03:00"
+TRAIN_ARRIVAL_LOCAL = "2026-11-12T12:00:00+03:00"
 
 
 class FakeProvider:
@@ -141,7 +148,8 @@ async def save(
     mode: str = "flight",
     provider_ref: str = "ref-1",
     number: str = "SU1234",
-    on_date: str = ON_DATE,
+    scheduled_departure: str = DEPARTURE_LOCAL,
+    scheduled_arrival: str = ARRIVAL_LOCAL,
     telegram_id: int = 42,
 ) -> Response:
     response = await client.post(
@@ -152,7 +160,8 @@ async def save(
             "number": number,
             "departure_location_id": str(departure_id),
             "arrival_location_id": str(arrival_id),
-            "date": on_date,
+            "scheduled_departure": scheduled_departure,
+            "scheduled_arrival": scheduled_arrival,
         },
         headers=auth_headers(telegram_id),
     )
@@ -567,22 +576,73 @@ async def test_save_creates_provider_trip(
     assert body["status"] == "scheduled"
     assert body["departure_location"]["code"] == "SVX"
     assert body["arrival_location"]["code"] == "SVO"
-    assert body["scheduled_departure"] == "2026-11-12T12:00:00+05:00"
-    assert body["scheduled_arrival"] == "2026-11-12T12:00:00+03:00"
+    # времена — ровно из preview, в поясах своих точек
+    assert body["scheduled_departure"] == DEPARTURE_LOCAL
+    assert body["scheduled_arrival"] == ARRIVAL_LOCAL
+    assert body["estimated_arrival"] is None
     assert body["effective_arrival"] == body["scheduled_arrival"]
     stored = (
         await db_session.execute(select(Trip).where(Trip.id == uuid.UUID(body["id"])))
     ).scalar_one()
     assert (stored.source, stored.provider_ref) == (TripSource.PROVIDER, "ref-1")
-    assert provider.search_calls == [
-        TripQuery(
-            mode=TransportMode.FLIGHT,
-            departure_code="SVX",
-            arrival_code="SVO",
-            on_date=ON_DATE_VALUE,
-            number="SU1234",
-        )
-    ]
+    # в БД — те же моменты в UTC
+    assert stored.scheduled_departure == DEPARTURE_AT
+    assert stored.scheduled_arrival == ARRIVAL_AT
+    # сохранение не ходит к поставщику
+    assert provider.search_calls == []
+
+
+async def test_save_without_key_uses_preview_data(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    event: Event,
+    flight_locations: tuple[Location, Location],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    departure, arrival = flight_locations
+    install_provider(monkeypatch, None)
+
+    response = await save(
+        api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["scheduled_departure"] == DEPARTURE_LOCAL
+    assert body["scheduled_arrival"] == ARRIVAL_LOCAL
+    assert body["source"] == "provider"
+    assert await trip_count(db_session) == 1
+
+
+async def test_save_naive_times_are_location_local(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    event: Event,
+    flight_locations: tuple[Location, Location],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    departure, arrival = flight_locations
+    install_provider(monkeypatch, None)
+
+    response = await save(
+        api_client,
+        event_id=event.id,
+        departure_id=departure.id,
+        arrival_id=arrival.id,
+        scheduled_departure="2026-11-12T12:00:00",
+        scheduled_arrival="2026-11-12T12:00:00",
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    # без смещения — местное время своей точки: 12:00 в SVX (+5) и в SVO (+3)
+    assert body["scheduled_departure"] == DEPARTURE_LOCAL
+    assert body["scheduled_arrival"] == ARRIVAL_LOCAL
+    stored = (
+        await db_session.execute(select(Trip).where(Trip.id == uuid.UUID(body["id"])))
+    ).scalar_one()
+    assert stored.scheduled_departure == DEPARTURE_AT
+    assert stored.scheduled_arrival == ARRIVAL_AT
 
 
 async def test_save_train_trip(
@@ -593,7 +653,7 @@ async def test_save_train_trip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     departure, arrival = train_locations
-    install_provider(monkeypatch, FakeProvider([train_info()]))
+    install_provider(monkeypatch, None)
 
     response = await save(
         api_client,
@@ -603,12 +663,17 @@ async def test_save_train_trip(
         mode="train",
         provider_ref="train-ref",
         number="038a",
+        scheduled_departure=TRAIN_DEPARTURE_LOCAL,
+        scheduled_arrival=TRAIN_ARRIVAL_LOCAL,
     )
 
     assert response.status_code == 201
     body = response.json()
     assert (body["mode"], body["number"]) == ("train", "038А")
     assert body["departure_location"]["code"] == "MOW-LEN"
+    assert body["arrival_location"]["code"] == "SPB-MOS"
+    assert body["scheduled_departure"] == TRAIN_DEPARTURE_LOCAL
+    assert body["scheduled_arrival"] == TRAIN_ARRIVAL_LOCAL
     stored = (await db_session.scalars(select(Trip))).all()
     assert [trip.number for trip in stored] == ["038А"]
 
@@ -621,7 +686,7 @@ async def test_repeated_save_is_idempotent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     departure, arrival = flight_locations
-    install_provider(monkeypatch, FakeProvider([trip_info()]))
+    install_provider(monkeypatch, None)
 
     first = await save(
         api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
@@ -644,124 +709,90 @@ async def test_shifted_effective_arrival_enqueues_reconcile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     departure, arrival = flight_locations
-    provider = FakeProvider([trip_info()])
-    install_provider(monkeypatch, provider)
+    install_provider(monkeypatch, None)
     first = await save(
         api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
     )
     assert first.status_code == 201
 
-    provider.trips = [
-        trip_info(
-            arrival_at=datetime(2026, 11, 12, 10, 0, tzinfo=UTC),
-            estimated_at=datetime(2026, 11, 12, 10, 15, tzinfo=UTC),
-        )
-    ]
+    # тот же рейс (номер и вылет те же), но в preview прилёт сдвинулся позже
     second = await save(
-        api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
+        api_client,
+        event_id=event.id,
+        departure_id=departure.id,
+        arrival_id=arrival.id,
+        scheduled_arrival="2026-11-12T15:00:00+03:00",
     )
 
     assert second.status_code == 201
     body = second.json()
     assert body["id"] == first.json()["id"]
-    assert body["estimated_arrival"] == "2026-11-12T13:15:00+03:00"
-    assert body["effective_arrival"] == "2026-11-12T13:15:00+03:00"
+    assert body["scheduled_arrival"] == "2026-11-12T15:00:00+03:00"
+    assert body["estimated_arrival"] is None
+    assert body["effective_arrival"] == body["scheduled_arrival"]
     (job,) = await jobs_of(db_session, event.id)
     assert job.kind is JobKind.RECONCILE_TRIP
     assert str(job.trip_id) == body["id"]
 
 
-async def test_uid_change_matches_by_number(
+@pytest.mark.parametrize(
+    ("mode", "number", "scheduled_departure", "scheduled_arrival", "message"),
+    [
+        pytest.param(
+            "flight",
+            "SU1234",
+            DEPARTURE_LOCAL,
+            "2026-11-12T10:00:00+03:00",
+            "Прилёт должен быть позже вылета",
+            id="flight",
+        ),
+        pytest.param(
+            "train",
+            "038А",
+            TRAIN_DEPARTURE_LOCAL,
+            TRAIN_DEPARTURE_LOCAL,
+            "Прибытие должно быть позже отправления",
+            id="train",
+        ),
+    ],
+)
+async def test_save_arrival_not_after_departure_is_422(
     api_client: AsyncClient,
     db_session: AsyncSession,
     event: Event,
     flight_locations: tuple[Location, Location],
+    train_locations: tuple[Location, Location],
+    mode: str,
+    number: str,
+    scheduled_departure: str,
+    scheduled_arrival: str,
+    message: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    departure, arrival = flight_locations
-    provider = FakeProvider([trip_info(provider_ref="ref-old")])
-    install_provider(monkeypatch, provider)
-    created = await save(
-        api_client,
-        event_id=event.id,
-        departure_id=departure.id,
-        arrival_id=arrival.id,
-        provider_ref="ref-old",
-    )
-    assert created.status_code == 201
-
-    # поставщик сменил uid нитки: тот же номер и время, поиск по старому uid не находит
-    provider.trips = [trip_info(provider_ref="ref-new")]
-    second = await save(
-        api_client,
-        event_id=event.id,
-        departure_id=departure.id,
-        arrival_id=arrival.id,
-        provider_ref="ref-old",
-    )
-
-    assert second.status_code == 201
-    assert second.json()["id"] == created.json()["id"]
-    stored = (await db_session.scalars(select(Trip))).one()
-    assert stored.provider_ref == "ref-new"
-
-
-async def test_save_trip_missing_at_provider_is_404(
-    api_client: AsyncClient,
-    db_session: AsyncSession,
-    event: Event,
-    flight_locations: tuple[Location, Location],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    departure, arrival = flight_locations
-    install_provider(monkeypatch, FakeProvider([]))
-
-    response = await save(
-        api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
-    )
-
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "TRIP_NOT_FOUND"
-    assert await trip_count(db_session) == 0
-
-
-async def test_save_without_key_is_503(
-    api_client: AsyncClient,
-    event: Event,
-    flight_locations: tuple[Location, Location],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    departure, arrival = flight_locations
+    departure, arrival = flight_locations if mode == "flight" else train_locations
     install_provider(monkeypatch, None)
 
     response = await save(
-        api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
+        api_client,
+        event_id=event.id,
+        departure_id=departure.id,
+        arrival_id=arrival.id,
+        mode=mode,
+        number=number,
+        scheduled_departure=scheduled_departure,
+        scheduled_arrival=scheduled_arrival,
     )
 
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "TRIP_PROVIDER_UNAVAILABLE"
-
-
-async def test_save_provider_error_is_503(
-    api_client: AsyncClient,
-    event: Event,
-    flight_locations: tuple[Location, Location],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    departure, arrival = flight_locations
-    install_provider(monkeypatch, FakeProvider(error=ProviderUnavailableError("TimeoutError")))
-
-    response = await save(
-        api_client, event_id=event.id, departure_id=departure.id, arrival_id=arrival.id
-    )
-
-    assert response.status_code == 503
-    assert response.json()["error"]["code"] == "TRIP_PROVIDER_UNAVAILABLE"
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["error"]["details"]["fields"] == {"scheduled_arrival": message}
+    assert await trip_count(db_session) == 0
 
 
 @pytest.mark.parametrize("number", ["SU-1234", "123456789"])
 async def test_save_invalid_number_is_422(
     api_client: AsyncClient,
+    db_session: AsyncSession,
     event: Event,
     flight_locations: tuple[Location, Location],
     number: str,
@@ -781,6 +812,7 @@ async def test_save_invalid_number_is_422(
 
     assert response.status_code == 422
     assert "number" in response.json()["error"]["details"]["fields"]
+    assert await trip_count(db_session) == 0
     assert provider.search_calls == []
 
 
@@ -794,7 +826,7 @@ async def test_save_member_can(
 ) -> None:
     departure, arrival = flight_locations
     await make_membership(db_session, event_id=event.id, user_id=other_user.id)
-    install_provider(monkeypatch, FakeProvider([trip_info()]))
+    install_provider(monkeypatch, None)
 
     response = await save(
         api_client,
@@ -820,7 +852,8 @@ async def test_save_requires_auth(
             "number": "SU1234",
             "departure_location_id": str(departure.id),
             "arrival_location_id": str(arrival.id),
-            "date": ON_DATE,
+            "scheduled_departure": DEPARTURE_LOCAL,
+            "scheduled_arrival": ARRIVAL_LOCAL,
         },
     )
 

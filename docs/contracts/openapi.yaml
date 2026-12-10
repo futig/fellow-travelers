@@ -313,7 +313,8 @@ paths:
       tags: [trips]
       summary: Сохранить выбранный рейс поставщика в группу (CAP-05)
       description: |
-        Повторно запрашивает расписание у поставщика и сохраняет выбранный рейс.
+        Сохраняет выбранный рейс из ответа поиска. Повторно к поставщику не ходит:
+        времена берутся из preview, следующий фоновый опрос уточнит расписание.
         Повторное сохранение обновляет существующий рейс группы, а не создаёт дубль.
       x-stage: mvp
       requestBody:
@@ -843,7 +844,6 @@ components:
                 - CAPACITY_EXCEEDED
                 - TRIP_IN_USE
                 - INCOMPATIBLE_TRANSFER
-                - TRIP_NOT_FOUND
                 - TRIP_PROVIDER_UNAVAILABLE
                 - INTERNAL_ERROR
             message: { type: string }
@@ -1133,7 +1133,11 @@ components:
 
     ProviderTripInput:
       type: object
-      required: [mode, provider_ref, number, departure_location_id, arrival_location_id, date]
+      description: |
+        Выбранный рейс из ответа `GET /events/{event_id}/trips/search`; повторный запрос
+        к поставщику при сохранении не делается.
+      required: [mode, provider_ref, number, departure_location_id, arrival_location_id,
+                 scheduled_departure, scheduled_arrival]
       properties:
         mode: { $ref: '#/components/schemas/TransportMode' }
         provider_ref: { type: string, minLength: 1, maxLength: 100 }
@@ -1141,13 +1145,17 @@ components:
           type: string
           minLength: 2
           maxLength: 10
-          description: Номер из результата поиска; проверяется по ответу поставщика
+          description: Номер из результата поиска; проверяется по виду транспорта
         departure_location_id: { type: string, format: uuid }
         arrival_location_id: { type: string, format: uuid }
-        date:
+        scheduled_departure:
           type: string
-          format: date
-          description: Дата отправления в таймзоне точки отправления (как в поиске)
+          format: date-time
+          description: Время из preview; без смещения — в таймзоне точки отправления
+        scheduled_arrival:
+          type: string
+          format: date-time
+          description: Время из preview; без смещения — в таймзоне точки прибытия
 
     # ------------------------------------------------------------ заявка
     ApplicationStatus:

@@ -222,7 +222,8 @@ export interface paths {
         put?: never;
         /**
          * Сохранить выбранный рейс поставщика в группу (CAP-05)
-         * @description Повторно запрашивает расписание у поставщика и сохраняет выбранный рейс.
+         * @description Сохраняет выбранный рейс из ответа поиска. Повторно к поставщику не ходит:
+         *     времена берутся из preview, следующий фоновый опрос уточнит расписание.
          *     Повторное сохранение обновляет существующий рейс группы, а не создаёт дубль.
          */
         post: operations["saveProviderTrip"];
@@ -542,7 +543,7 @@ export interface components {
         Error: {
             error: {
                 /** @enum {string} */
-                code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "PHONE_REQUIRED" | "NOT_FOUND" | "INVITE_NOT_FOUND" | "JOIN_CLOSED" | "APPLICATION_LOCKED" | "ALREADY_DEPARTED" | "CAPACITY_EXCEEDED" | "TRIP_IN_USE" | "INCOMPATIBLE_TRANSFER" | "TRIP_NOT_FOUND" | "TRIP_PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR";
+                code: "VALIDATION_ERROR" | "UNAUTHORIZED" | "FORBIDDEN" | "PHONE_REQUIRED" | "NOT_FOUND" | "INVITE_NOT_FOUND" | "JOIN_CLOSED" | "APPLICATION_LOCKED" | "ALREADY_DEPARTED" | "CAPACITY_EXCEEDED" | "TRIP_IN_USE" | "INCOMPATIBLE_TRANSFER" | "TRIP_PROVIDER_UNAVAILABLE" | "INTERNAL_ERROR";
                 message: string;
                 details: {
                     fields?: {
@@ -830,20 +831,29 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        /**
+         * @description Выбранный рейс из ответа `GET /events/{event_id}/trips/search`; повторный запрос
+         *     к поставщику при сохранении не делается.
+         */
         ProviderTripInput: {
             mode: components["schemas"]["TransportMode"];
             provider_ref: string;
-            /** @description Номер из результата поиска; проверяется по ответу поставщика */
+            /** @description Номер из результата поиска; проверяется по виду транспорта */
             number: string;
             /** Format: uuid */
             departure_location_id: string;
             /** Format: uuid */
             arrival_location_id: string;
             /**
-             * Format: date
-             * @description Дата отправления в таймзоне точки отправления (как в поиске)
+             * Format: date-time
+             * @description Время из preview; без смещения — в таймзоне точки отправления
              */
-            date: string;
+            scheduled_departure: string;
+            /**
+             * Format: date-time
+             * @description Время из preview; без смещения — в таймзоне точки прибытия
+             */
+            scheduled_arrival: string;
         };
         /** @enum {string} */
         ApplicationStatus: "searching" | "assigned" | "solo" | "cancelled";

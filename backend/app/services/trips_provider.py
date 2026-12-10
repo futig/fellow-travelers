@@ -2,8 +2,9 @@
 
 Поиск не сохраняет найденное в группу: пользователь сначала смотрит расписание
 (`search_provider_trips`), затем сохраняет выбранный рейс (`save_provider_trip`).
-Воркер обновляет сохранённые рейсы поставщика по расписанию (`poll_due_trips`);
-ручные рейсы и рейсы без `provider_ref` он не трогает.
+Сохранение к поставщику не ходит — берёт времена из preview; следующий фоновый
+опрос (`poll_due_trips`) уточнит расписание. Ручные рейсы и рейсы без
+`provider_ref` воркер не трогает.
 """
 
 import logging
@@ -39,7 +40,7 @@ from app.providers import (
     TripProvider,
     TripQuery,
 )
-from app.providers.yandex import YandexRaspProvider, match_trip
+from app.providers.yandex import YandexRaspProvider
 from app.schemas.trip import (
     ProviderTrip,
     ProviderTripInput,
@@ -52,11 +53,18 @@ from app.services.jobs import enqueue_reconcile
 from app.services.matching import lock_event
 from app.services.notifications import enqueue_notification
 from app.services.trips import resolve_locations
+from app.timezones import from_local_or_aware
 
 logger = logging.getLogger(__name__)
 
 _UNIQUE_VIOLATION = "23505"
 _UNIQUE_TRIP = "uq_trips_event_mode_number_departure"
+
+# сообщения — как у ручных рейсов: вид транспорта задаёт формулировку
+_ARRIVAL_ORDER = {
+    TransportMode.FLIGHT: "Прилёт должен быть позже вылета",
+    TransportMode.TRAIN: "Прибытие должно быть позже отправления",
+}
 
 _WITH_LOCATIONS = (selectinload(Trip.departure_location), selectinload(Trip.arrival_location))
 
@@ -108,10 +116,6 @@ def _checked_number(number: str, mode: TransportMode) -> str:
             {"fields": {"number": trip_number_error(mode)}},
         )
     return normalize_trip_number(number, mode)
-
-
-def _trip_not_found() -> AppError:
-    return AppError(ErrorCode.TRIP_NOT_FOUND, "Рейс больше не доступен у поставщика", 404)
 
 
 def _unique_trip_violation(exc: IntegrityError) -> bool:
@@ -230,31 +234,6 @@ async def _search(
         raise provider_unavailable() from exc
 
 
-def _find_saved(
-    trips: list[TripInfo],
-    data: ProviderTripInput,
-    number: str,
-    departure_code: str,
-    arrival_code: str,
-) -> TripInfo | None:
-    """Свежий рейс, соответствующий сохранённому: сначала по uid, затем по номеру и дате."""
-    for trip in trips:
-        if trip.provider_ref == data.provider_ref:
-            return trip
-    return match_trip(
-        trips,
-        ProviderTripRef(
-            provider_ref=data.provider_ref,
-            mode=data.mode,
-            number=number,
-            departure_code=departure_code,
-            arrival_code=arrival_code,
-            on_date=data.date,
-            scheduled_departure=None,
-        ),
-    )
-
-
 async def search_provider_trips(
     session: AsyncSession,
     event: Event,
@@ -288,30 +267,39 @@ async def search_provider_trips(
 
 
 async def save_provider_trip(session: AsyncSession, event: Event, data: ProviderTripInput) -> Trip:
-    """Повторно спрашивает поставщика и сохраняет выбранный рейс в группу.
+    """Сохраняет выбранный в preview рейс в группу, повторно к поставщику не ходя.
 
-    HTTP к поставщику идёт до блокировки группы: медленный поставщик не должен держать
-    `lock_event`, на котором ждёт подбор. Повторное сохранение обновляет существующий рейс.
+    Номер проверяется и нормализуется, времена из preview переводятся в таймзоны своих
+    точек (без смещения — местное время точки), прилёт обязан быть позже вылета.
+    Upsert идёт под `lock_event`; повторное сохранение обновляет существующий рейс.
+    История и уведомления здесь не пишутся: сохранение не шумит, а уточнение
+    расписания принесёт следующий фоновый опрос (`poll_due_trips`).
     """
-    provider = get_provider()
-    if provider is None:
-        raise provider_unavailable()
     departure, arrival = await resolve_locations(
         session, data.mode, data.departure_location_id, data.arrival_location_id
     )
     number = _checked_number(data.number, data.mode)
+    scheduled_departure = from_local_or_aware(data.scheduled_departure, departure.timezone)
+    scheduled_arrival = from_local_or_aware(data.scheduled_arrival, arrival.timezone)
+    if scheduled_arrival <= scheduled_departure:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "Проверьте введённые данные",
+            422,
+            {"fields": {"scheduled_arrival": _ARRIVAL_ORDER[data.mode]}},
+        )
     departure_code, arrival_code = _codes(departure, arrival, data.mode)
-    found = await _search(
-        provider,
+    info = TripInfo(
+        provider_ref=data.provider_ref,
         mode=data.mode,
+        number=number,
         departure_code=departure_code,
         arrival_code=arrival_code,
-        on_date=data.date,
-        number=number,
+        scheduled_departure=scheduled_departure,
+        scheduled_arrival=scheduled_arrival,
+        estimated_arrival=None,
+        status=TripStatus.SCHEDULED,
     )
-    info = _find_saved(found, data, number, departure_code, arrival_code)
-    if info is None:
-        raise _trip_not_found()
     await lock_event(session, event.id)
     trip = await _save_trip(session, event, info, departure, arrival)
     await session.commit()

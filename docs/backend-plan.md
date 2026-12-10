@@ -233,9 +233,9 @@ B-01 ─┬─ B-02 ─┬─ B-05 ─┐
   маршруту и дате, `Authorization: <key>`. `app/flights/` и AeroAPI удалены.
 - `GET /events/{id}/trips/search` — превью рейсов по маршруту, дате и виду транспорта; номер
   необязателен. Результаты не сохраняются.
-- `POST /events/{id}/trips/provider` — сохранить выбранный рейс: бэкенд повторно спрашивает
-  поставщика, находит по `provider_ref`/номеру и делает upsert по
-  `(event, mode, number, scheduled_departure)`. Повторное сохранение не создаёт дубль.
+- `POST /events/{id}/trips/provider` — сохранить выбранный рейс по данным preview: без
+  повторного запроса к поставщику, upsert по `(event, mode, number, scheduled_departure)`.
+  Повторное сохранение не создаёт дубль; следующий опрос уточнит расписание.
 - `locations.provider_code` (миграция 0008): у вокзалов — `s`-код Яндекса из `stations.csv`,
   у аэропортов не заполняется (IATA-код и `system=iata`).
 - Воркер опрашивает рейсы с `provider_ref` (включая ручные правки provider-рейсов: следующий

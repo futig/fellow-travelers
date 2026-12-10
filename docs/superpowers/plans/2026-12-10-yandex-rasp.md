@@ -23,13 +23,12 @@
 - `GET /events/{event_id}/trips/search` — поиск самолётов/поездов по маршруту.
   Параметры: `mode`, `departure_location_id`, `arrival_location_id`, `date`,
   необязательный `number`. Возвращает `ProviderTrip[]` — **не сохраняет** рейсы в группу.
-- `POST /events/{event_id}/trips/provider` — сохранить выбранный рейс. Тело
-  `ProviderTripInput`: `mode`, `provider_ref`, `number`, `departure_location_id`,
-  `arrival_location_id`, `date`. Бэкенд повторно спрашивает поставщика, находит рейс по
-  `provider_ref` (или по номеру и дате, если uid сменился) и сохраняет в группу.
-  Ответ — `Trip`, повторное сохранение обновляет существующий рейс.
-- Коды ошибок: `TRIP_PROVIDER_UNAVAILABLE` (503) вместо `FLIGHT_PROVIDER_UNAVAILABLE`,
-  новый `TRIP_NOT_FOUND` (404) — поставщик больше не отдаёт выбранный рейс.
+- `POST /events/{event_id}/trips/provider` — сохранить выбранный рейс по данным preview:
+  `mode`, `provider_ref`, `number`, `departure_location_id`, `arrival_location_id`,
+  `scheduled_departure`, `scheduled_arrival`. Повторно к поставщику не ходит: времена
+  берутся из ответа поиска, следующий опрос уточнит расписание. Ответ — `Trip`,
+  повторное сохранение обновляет существующий рейс.
+- Код ошибки поиска: `TRIP_PROVIDER_UNAVAILABLE` (503) вместо `FLIGHT_PROVIDER_UNAVAILABLE`.
 - Обе точки поиска должны соответствовать режиму: `flight` — аэропорты, `train` — вокзалы.
 
 ## Данные точек
@@ -156,9 +155,10 @@ class TripProvider(Protocol):
 - `provider_unavailable()` — `AppError(TRIP_PROVIDER_UNAVAILABLE, ..., 503)`.
 - `search_provider_trips(...)` — загрузить точки по id, проверить вид и `provider_code`,
   вызвать `provider.search`, вернуть `FoundTrip` (info + точки), не сохраняя.
-- `save_provider_trip(...)` — повторный `search`, поиск по `provider_ref`/номеру,
+- `save_provider_trip(...)` — без обращения к поставщику: проверка точек/номера/времени,
   `lock_event`, upsert по `(event, mode, number, scheduled_departure)`, `commit`,
-  вернуть `Trip` с локациями. Если рейс не найден — `AppError(TRIP_NOT_FOUND, ..., 404)`.
+  вернуть `Trip` с локациями. Время приходит из preview; если без смещения — трактуется
+  в таймзоне своей точки.
 - `_save_trip` — общий upsert: `mode`, `number`, локации, времена, `status`, `source=provider`,
   `provider_ref`; при сдвиге `effective_arrival` — `enqueue_reconcile`. Без истории и
   уведомлений (как старый поиск): результат виден запросившему.
@@ -237,8 +237,7 @@ class TripProvider(Protocol):
    - результаты — `ProviderTrip` в существующих карточках (`TripInfo`/`TripOption`
      принимают `Omit<Trip,'id'|'event_id'>`); при выборе вызвать `saveProviderTrip`,
      затем продолжить мастер с полученным `Trip`.
-   - `503 TRIP_PROVIDER_UNAVAILABLE` показывается как «Сервис поиска недоступен…»;
-     `404 TRIP_NOT_FOUND` — «Рейс больше не доступен, поищите снова».
+   - `503 TRIP_PROVIDER_UNAVAILABLE` показывается как «Сервис поиска недоступен…».
    - убрать особый случай «поездной номер не ищем у поставщика»: поезда теперь тоже ищутся.
 5. Тесты: поиск по маршруту для обоих режимов, сохранение выбранного, недоступность
    поставщика, отсутствие рейса, отсутствие регрессий у ручных рейсов.

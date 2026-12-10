@@ -36,7 +36,6 @@ const STEP = 2;
 const FROM_TITLE = 'Откуда едете?';
 const PROVIDER_UNAVAILABLE =
   'Сервис поиска рейсов недоступен. Попробуйте позже или выберите рейс из списка организатора';
-const TRIP_GONE = 'Рейс больше не доступен, поищите снова';
 
 /** Под-экраны шага «Рейс». */
 export type TripView =
@@ -199,8 +198,7 @@ function searchErrorText(error: unknown): string {
 
 function saveErrorText(error: unknown): string | null {
   if (!error) return null;
-  if (isApiErrorCode(error, 'TRIP_NOT_FOUND')) return TRIP_GONE;
-  if (isApiErrorCode(error, 'TRIP_PROVIDER_UNAVAILABLE')) return PROVIDER_UNAVAILABLE;
+  // Сохранение не ходит к поставщику: тексты ошибок API (включая 503 инфраструктуры) — как есть.
   return error instanceof Error ? error.message : 'Не удалось сохранить рейс';
 }
 
@@ -226,7 +224,8 @@ function ProviderResults({ eventId, query, onPick, onBack }: ResultsProps) {
         number: trip.number,
         departure_location_id: query.departure.id,
         arrival_location_id: query.arrival.id,
-        date: query.date,
+        scheduled_departure: trip.scheduled_departure,
+        scheduled_arrival: trip.scheduled_arrival,
       },
       { onSuccess: onPick },
     );

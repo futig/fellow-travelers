@@ -203,7 +203,8 @@ async def save_provider(
             "number": preview["number"],
             "departure_location_id": preview["departure_location"]["id"],
             "arrival_location_id": preview["arrival_location"]["id"],
-            "date": ON_DATE,
+            "scheduled_departure": preview["scheduled_departure"],
+            "scheduled_arrival": preview["scheduled_arrival"],
         },
         event_id=event_id,
     )

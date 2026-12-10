@@ -383,7 +383,8 @@ describe('ApplicationWizard', () => {
         number: 'SU1234',
         departure_location_id: SVO.id,
         arrival_location_id: GDZ.id,
-        date: '2026-08-22',
+        scheduled_departure: early.scheduled_departure,
+        scheduled_arrival: early.scheduled_arrival,
       });
       expect(await heading('Летите с кем-то?')).toBeInTheDocument();
     });
@@ -425,7 +426,8 @@ describe('ApplicationWizard', () => {
         number: '001А',
         departure_location_id: MSK_LEN.id,
         arrival_location_id: SPB_MOS.id,
-        date: '2026-08-22',
+        scheduled_departure: '2026-08-22T23:40:00+03:00',
+        scheduled_arrival: '2026-08-23T08:20:00+03:00',
       });
       expect(await heading('Едете с кем-то?')).toBeInTheDocument();
     });
@@ -481,9 +483,11 @@ describe('ApplicationWizard', () => {
       expect(await heading('Найдите рейс')).toBeInTheDocument();
     });
 
-    it('сохранение: 404 TRIP_NOT_FOUND — «Рейс больше не доступен»', async () => {
+    it('сохранение: ошибка API — текст из ответа, карточка рейса остаётся', async () => {
       api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
-      api.saveProviderTrip.mockRejectedValue(new ApiError(404, 'TRIP_NOT_FOUND', 'Рейс не найден'));
+      api.saveProviderTrip.mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', 'Неверное время рейса'),
+      );
       renderWizard();
       await openRouteSearch();
       await fillFlightRoute();
@@ -491,16 +495,14 @@ describe('ApplicationWizard', () => {
 
       expect(await heading('Это ваш рейс?')).toBeInTheDocument();
       await click('Да');
-      expect(await screen.findByRole('alert')).toHaveTextContent(
-        'Рейс больше не доступен, поищите снова',
-      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('Неверное время рейса');
       expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
     });
 
-    it('сохранение: 503 TRIP_PROVIDER_UNAVAILABLE — «Сервис поиска рейсов недоступен»', async () => {
+    it('сохранение: 503 инфраструктуры — сообщение из ответа, а не текст поиска', async () => {
       api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
       api.saveProviderTrip.mockRejectedValue(
-        new ApiError(503, 'TRIP_PROVIDER_UNAVAILABLE', 'Поиск недоступен'),
+        new ApiError(503, 'INTERNAL_ERROR', 'Сервис временно недоступен'),
       );
       renderWizard();
       await openRouteSearch();
@@ -509,7 +511,9 @@ describe('ApplicationWizard', () => {
 
       expect(await heading('Это ваш рейс?')).toBeInTheDocument();
       await click('Да');
-      expect(await screen.findByRole('alert')).toHaveTextContent(/Сервис поиска рейсов недоступен/);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Сервис временно недоступен');
+      expect(alert).not.toHaveTextContent(/Сервис поиска рейсов недоступен/);
     });
   });
 

@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
@@ -190,4 +190,5 @@ class ProviderTripInput(BaseModel):
     number: TripNumber
     departure_location_id: uuid.UUID
     arrival_location_id: uuid.UUID
-    date: date
+    scheduled_departure: datetime
+    scheduled_arrival: datetime
