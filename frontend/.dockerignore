@@ -3,3 +3,6 @@ dist
 .env
 .env.*
 *.md
+.e2e
+playwright-report
+test-results

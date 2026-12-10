@@ -14,6 +14,7 @@ VENV_OK  := $(VENV)/.installed
 PY       := $(CURDIR)/$(VENV)/bin/python
 BIN      := $(CURDIR)/$(VENV)/bin
 COMPOSE  := docker compose
+E2E_COMPOSE := E2E_UID=$(shell id -u) E2E_GID=$(shell id -g) $(COMPOSE) -p fellow-travelers-e2e -f docker-compose.e2e.yml
 ANSIBLE_DIR := deploy/ansible
 ANSIBLE_BIN := $(CURDIR)/$(ANSIBLE_DIR)/.venv/bin
 ANSIBLE_ARGS ?=
@@ -26,6 +27,7 @@ LOCK_FLAGS := --universal --generate-hashes --python-version 3.12
 .DEFAULT_GOAL := help
 .PHONY: help dev-setup dev db db-stop migrate seed dev-users backend worker frontend check test test-backend lint fmt-check typecheck lock lock-check
 .PHONY: ansible-setup ansible-check ansible-bootstrap
+.PHONY: e2e-up e2e-down test-e2e
 
 help: ## Список команд
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -91,6 +93,17 @@ dev: db migrate seed dev-users ## Бэкенд, воркер и фронт вм�
 	  (cd $(BACKEND) && $(PY) -m app.worker) & \
 	  (cd $(FRONTEND) && npm run dev) & \
 	  wait
+
+e2e-up: ## Пересоздать отдельную E2E-БД, миграции, пользователей, API и воркер
+	mkdir -p $(FRONTEND)/.e2e
+	$(E2E_COMPOSE) down --volumes --remove-orphans
+	$(E2E_COMPOSE) up -d --build --wait --wait-timeout 180
+
+e2e-down: ## Удалить контейнеры и данные только E2E-окружения
+	$(E2E_COMPOSE) down --volumes --remove-orphans
+
+test-e2e: $(FRONTEND)/node_modules e2e-up ## Вручную: чистое E2E-окружение и Playwright
+	cd $(FRONTEND) && npm run test:e2e
 
 test: $(VENV_OK) $(FRONTEND)/node_modules db ## Тесты бэкенда и фронта
 	cd $(BACKEND) && $(BIN)/pytest -q -W error

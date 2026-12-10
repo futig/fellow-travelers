@@ -1,0 +1,82 @@
+# Отдельный стек для ручных браузерных тестов; управление — make e2e-up / e2e-down.
+name: fellow-travelers-e2e
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: fellow-travelers-e2e-backend:local
+  environment:
+    DATABASE_URL: postgresql+asyncpg://e2e:e2e@db:5432/fellow_travelers_e2e_test
+    BOT_TOKEN: e2e-token
+    BOT_USERNAME: e2e_bot
+    DEBUG: "false"
+    INIT_DATA_MAX_AGE_SECONDS: "86400"
+    YANDEX_RASP_API_KEY: ""
+    YANDEX_RASP_POLL_BUDGET: "0"
+
+services:
+  db:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: e2e
+      POSTGRES_PASSWORD: e2e
+      POSTGRES_DB: fellow_travelers_e2e_test
+    volumes:
+      - e2e_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U e2e -d fellow_travelers_e2e_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  setup:
+    <<: *backend
+    # Совпадает с владельцем bind mount на Linux (в том числе на GitHub runner).
+    user: "${E2E_UID:-1000}:${E2E_GID:-1000}"
+    command:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head &&
+        python -m app.seeds.locations &&
+        python -m app.dev.users --force --count 3
+        --frontend-env /e2e-env/.env.e2e.local
+    volumes:
+      - ./frontend/.e2e:/e2e-env
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:18000:8000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/readyz").read()
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  worker:
+    <<: *backend
+    # e2e-token позволяет подписывать initData, но отключает отправку в Telegram:
+    # штатный воркер обрабатывает TokenValidationError и продолжает пересчёт заданий.
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.worker_healthcheck"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  e2e_pgdata:

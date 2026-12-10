@@ -39,3 +39,6 @@ make dev         # каждый раз: бэкенд (:8000) и фронт (:517
 для них initData. Результат пишется в `frontend/.env.development.local` (не коммитится); прод-сборка этот код не содержит.
 
 Проверка внутри настоящего Telegram (бот, туннель, BotFather) — в [frontend/README.md](frontend/README.md#запуск-внутри-telegram).
+
+Браузерные E2E-тесты Playwright запускаются отдельно и вручную: `make test-e2e` или
+**Actions → E2E (manual) → Run workflow**. Настройка окружения и отладка — [docs/e2e.md](docs/e2e.md).
