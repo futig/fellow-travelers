@@ -194,13 +194,13 @@ paths:
     get:
       operationId: searchLocations
       tags: [trips]
-      summary: Поиск аэропортов (справочник для ввода рейсов)
+      summary: Поиск аэропортов и вокзалов (справочник для ввода рейсов)
       x-stage: pre-mvp
       parameters:
         - name: q
           in: query
           required: true
-          description: IATA-код, город или название, от 2 символов
+          description: Код, город или название, от 2 символов
           schema: { type: string, minLength: 2 }
         - name: kind
           in: query
@@ -960,7 +960,7 @@ components:
     LocationKind:
       type: string
       enum: [airport, station]
-      description: station — задел под поезда, на текущих этапах не используется
+      description: airport — аэропорт (авиарейс), station — железнодорожный вокзал (поезд)
 
     Location:
       type: object
@@ -968,7 +968,10 @@ components:
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: '#/components/schemas/LocationKind' }
-        code: { type: string, description: IATA для аэропорта, example: SVO }
+        code:
+          type: string
+          description: IATA-код для аэропорта; внутренний код вокзала для station
+          example: SVO
         name: { type: string, example: Шереметьево }
         city: { type: string, example: Москва }
         country: { type: string, description: ISO 3166-1 alpha-2, example: RU }
@@ -976,8 +979,8 @@ components:
 
     TransportMode:
       type: string
-      enum: [flight]
-      description: Задел под train; сейчас только flight
+      enum: [flight, train]
+      description: flight — самолёт, train — поезд (ручной рейс, без поиска у поставщика)
 
     TripStatus:
       type: string
@@ -989,20 +992,31 @@ components:
                  scheduled_departure, scheduled_arrival]
       properties:
         mode: { $ref: '#/components/schemas/TransportMode' }
-        number: { type: string, pattern: '^[A-Za-z0-9]{2,3}\s?\d{1,5}$', example: SU 1234 }
+        number:
+          type: string
+          description: |
+            Номер рейса по виду транспорта. `flight` — `^[A-Za-z0-9]{2,3}\s?\d{1,5}$`
+            (например `SU 1234`); `train` — `^\d{3,4}\s?[А-Яа-яЁёA-Za-z]?$`
+            (например `001А`, `724`, `7001`). Бэкенд убирает пробелы и приводит
+            к верхнему регистру; латинские буквы-двойники в номере поезда
+            заменяются на кириллицу.
+          example: SU 1234
         departure_location_id: { type: string, format: uuid }
         arrival_location_id: { type: string, format: uuid }
         scheduled_departure:
           type: string
           format: date-time
-          description: Без смещения — трактуется в таймзоне аэропорта вылета
+          description: Без смещения — трактуется в таймзоне точки отправления
         scheduled_arrival:
           type: string
           format: date-time
-          description: Без смещения — трактуется в таймзоне аэропорта прилёта; > scheduled_departure
+          description: Без смещения — трактуется в таймзоне точки прибытия; > scheduled_departure
 
     TripUpdate:
       type: object
+      description: |
+        Частичное обновление. Вид транспорта (`mode`) не меняется: для смены
+        удалите рейс и создайте новый.
       properties:
         number: { type: string }
         departure_location_id: { type: string, format: uuid }
@@ -1016,7 +1030,7 @@ components:
 
     Trip:
       type: object
-      description: Транспортный рейс. Время отдаётся со смещением своего аэропорта
+      description: Транспортный рейс (самолёт или поезд). Время отдаётся со смещением пояса своей точки
       required: [id, event_id, mode, number, departure_location, arrival_location,
                  scheduled_departure, scheduled_arrival, estimated_arrival, effective_arrival,
                  status, source, updated_at]
@@ -1024,7 +1038,10 @@ components:
         id: { type: string, format: uuid }
         event_id: { type: string, format: uuid }
         mode: { $ref: '#/components/schemas/TransportMode' }
-        number: { type: string, example: SU1234, description: 'Нормализованный: без пробелов, верхний регистр' }
+        number:
+          type: string
+          example: SU1234
+          description: 'Нормализованный: без пробелов, верхний регистр; для поезда — например 001А'
         departure_location: { $ref: '#/components/schemas/Location' }
         arrival_location: { $ref: '#/components/schemas/Location' }
         scheduled_departure: { type: string, format: date-time, example: '2026-11-12T07:30:00+05:00' }
@@ -1097,7 +1114,7 @@ components:
     # ------------------------------------------------------------ трансфер
     TransferMember:
       type: object
-      required: [application_id, is_me, contact, passengers, baggage_count, trip_number,
+      required: [application_id, is_me, contact, passengers, baggage_count, trip_mode, trip_number,
                  effective_arrival, at_meeting_point, departed_at]
       properties:
         application_id: { type: string, format: uuid }
@@ -1105,6 +1122,7 @@ components:
         contact: { $ref: '#/components/schemas/Contact' }
         passengers: { type: integer, enum: [1, 2] }
         baggage_count: { type: integer }
+        trip_mode: { $ref: '#/components/schemas/TransportMode' }
         trip_number: { type: string }
         effective_arrival: { type: string, format: date-time }
         at_meeting_point: { type: boolean }

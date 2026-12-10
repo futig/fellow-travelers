@@ -64,7 +64,7 @@ docker compose up --build        # API на http://localhost:8000, провер�
 # backend/.env: BOT_TOKEN=любая-строка, DEBUG=true (без DEBUG скрипт откажется; обход — --force)
 # для удобства: INIT_DATA_MAX_AGE_SECONDS=604800 (initData живёт неделю)
 .venv/Scripts/alembic upgrade head
-.venv/Scripts/python -m app.seeds.locations          # аэропорты
+.venv/Scripts/python -m app.seeds.locations          # аэропорты и вокзалы
 .venv/Scripts/python -m app.dev.users                # 3 пользователя с телефоном (--count до 5)
 .venv/Scripts/uvicorn app.main:app --reload
 ```
@@ -118,7 +118,7 @@ UPDATE background_jobs SET status = 'pending', attempts = 0, run_after = now() W
 .venv/Scripts/alembic revision --autogenerate -m "описание"
 .venv/Scripts/alembic upgrade head
 # в compose: docker compose run --rm api alembic upgrade head
-.venv/Scripts/python -m app.seeds.locations   # справочник аэропортов из data/airports.csv (идемпотентно)
+.venv/Scripts/python -m app.seeds.locations   # аэропорты и вокзалы из data/*.csv (идемпотентно)
 ```
 
 ## Деплой и откат в проде
