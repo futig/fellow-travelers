@@ -164,9 +164,11 @@ class TripProvider(Protocol):
   уведомлений (как старый поиск): результат виден запросившему.
 - `derive_status(now, scheduled_departure, scheduled_arrival)`:
   `now >= arrival → landed`, `now >= departure → departed`, иначе `scheduled`.
-  Применяется к результатам поиска и опроса.
+  Применяется только в опросе (там есть переданный `now`); превью и сохранение берут
+  `info.status` (`scheduled`) — иначе рейс с датой в прошлом сразу стал бы `landed`.
 - `poll_due_trips`:
-  - выбирает `source=provider AND provider_ref IS NOT NULL` с join на `events`;
+  - выбирает рейсы с `provider_ref IS NOT NULL` (в том числе ручные правки provider-рейсов:
+    следующий опрос снова делает их данными поставщика) с join на `events`;
   - сортирует дью по `scheduled_departure` (сначала ближайшие);
   - по одному рейсу в своей транзакции под `lock_event`, перечитывает с обеими локациями;
   - `ProviderTripRef.on_date` — дата `scheduled_departure` в таймзоне точки отправления;
