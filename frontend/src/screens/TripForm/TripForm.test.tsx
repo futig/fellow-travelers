@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { EVENT_ID, makeEvent } from '../../test/events';
-import { GDZ, makeTrip, SVO } from '../../test/fixtures';
+import { GDZ, MSK_LEN, SPB_MOS, SVO, makeTrainTrip, makeTrip } from '../../test/fixtures';
 import { renderRoute } from '../../test/render';
 import { TripForm } from './TripForm.tsx';
 
@@ -30,6 +30,7 @@ vi.mock('../../api/locations', () => ({ searchLocations: api.searchLocations }))
 
 const LIST = `/events/${EVENT_ID}/admin/trips`;
 const trip = makeTrip();
+const train = makeTrainTrip();
 
 /** Как в App: `/trips/new` — отдельный маршрут без `:tripId`. */
 function renderForm(path: string) {
@@ -39,8 +40,8 @@ function renderForm(path: string) {
   return renderRoute(route, <TripForm />, path, [LIST]);
 }
 
-async function pickAirport(label: string, query: string, option: RegExp) {
-  await userEvent.type(screen.getByLabelText(label), query);
+async function pickPoint(label: string, query: string, option: RegExp) {
+  await userEvent.type(await screen.findByLabelText(label), query);
   await userEvent.click(await screen.findByRole('button', { name: option }));
 }
 
@@ -48,10 +49,13 @@ describe('TripForm', () => {
   beforeEach(() => {
     Object.values(api).forEach((fn) => fn.mockReset());
     api.fetchEvent.mockResolvedValue(makeEvent());
-    api.fetchEventTrips.mockResolvedValue([trip]);
-    api.searchLocations.mockImplementation(async (q: string) =>
-      q.toLowerCase().startsWith('мос') ? [SVO] : [GDZ],
-    );
+    api.fetchEventTrips.mockResolvedValue([trip, train]);
+    api.searchLocations.mockImplementation(async (q: string, kind: string) => {
+      if (kind === 'station') {
+        return q.toLowerCase().startsWith('пит') ? [SPB_MOS] : [MSK_LEN];
+      }
+      return q.toLowerCase().startsWith('мос') ? [SVO] : [GDZ];
+    });
   });
 
   it('создание: номер в верхнем регистре, проверка формата, тело запроса, назад к списку', async () => {
@@ -67,8 +71,9 @@ describe('TripForm', () => {
 
     await userEvent.clear(number);
     await userEvent.type(number, 'su 1148');
-    await pickAirport('Аэропорт вылета', 'мос', /Москва · SVO/);
-    await pickAirport('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
+    expect(number).toHaveValue('SU 1148');
+    await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
+    await pickPoint('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
     fireEvent.change(screen.getByLabelText('Вылет (местное время аэропорта вылета)'), {
       target: { value: '2026-08-22T08:40' },
     });
@@ -80,13 +85,52 @@ describe('TripForm', () => {
 
     expect(api.createTrip).toHaveBeenCalledWith(EVENT_ID, {
       mode: 'flight',
-      number: 'SU 1148',
+      number: 'SU1148',
       departure_location_id: SVO.id,
       arrival_location_id: GDZ.id,
       scheduled_departure: '2026-08-22T08:40:00',
       scheduled_arrival: '2026-08-22T12:25:00',
     });
     expect(await screen.findByTestId('location')).toHaveTextContent(new RegExp(`^${LIST}$`));
+  });
+
+  it('поезд: переключение сбрасывает точки, подписи и тело — по режиму', async () => {
+    api.createTrip.mockResolvedValue(train);
+    renderForm(`${LIST}/new`);
+
+    // Выбрали аэропорт — при смене вида транспорта он больше не подходит.
+    await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
+    await userEvent.click(screen.getByRole('button', { name: 'Поезд' }));
+    expect(screen.getByLabelText('Вокзал отправления')).toHaveValue('');
+
+    expect(screen.getByLabelText('Номер поезда')).toBeInTheDocument();
+    expect(screen.getByLabelText('Вокзал прибытия')).toBeInTheDocument();
+    expect(
+      screen.getByLabelText('Отправление (местное время вокзала отправления)'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Прибытие (местное время вокзала прибытия)')).toBeInTheDocument();
+
+    const number = screen.getByLabelText('Номер поезда');
+    await userEvent.type(number, '001а');
+    expect(number).toHaveValue('001А');
+    await pickPoint('Вокзал отправления', 'мос', /Москва · MOW-LEN/);
+    await pickPoint('Вокзал прибытия', 'пит', /Санкт-Петербург · SPB-MOS/);
+    fireEvent.change(screen.getByLabelText('Отправление (местное время вокзала отправления)'), {
+      target: { value: '2026-08-22T23:40' },
+    });
+    fireEvent.change(screen.getByLabelText('Прибытие (местное время вокзала прибытия)'), {
+      target: { value: '2026-08-23T08:20' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: /Добавить рейс/ }));
+
+    expect(api.createTrip).toHaveBeenCalledWith(EVENT_ID, {
+      mode: 'train',
+      number: '001А',
+      departure_location_id: MSK_LEN.id,
+      arrival_location_id: SPB_MOS.id,
+      scheduled_departure: '2026-08-22T23:40:00',
+      scheduled_arrival: '2026-08-23T08:20:00',
+    });
   });
 
   it('422 при создании — под полями', async () => {
@@ -97,8 +141,8 @@ describe('TripForm', () => {
     );
     renderForm(`${LIST}/new`);
     await userEvent.type(await screen.findByLabelText('Номер рейса'), 'SU1148');
-    await pickAirport('Аэропорт вылета', 'мос', /Москва · SVO/);
-    await pickAirport('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
+    await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
+    await pickPoint('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
     fireEvent.change(screen.getByLabelText('Вылет (местное время аэропорта вылета)'), {
       target: { value: '2026-08-22T08:40' },
     });
@@ -111,11 +155,15 @@ describe('TripForm', () => {
     );
   });
 
-  it('правка: предзаполнение, PATCH только изменений, назад к списку', async () => {
+  it('правка: предзаполнение, режим заблокирован, PATCH только изменений, назад к списку', async () => {
     api.updateTrip.mockResolvedValue(trip);
     renderForm(`${LIST}/${trip.id}`);
 
     expect(await screen.findByRole('heading', { name: 'Рейс SU 1148' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Самолёт' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Самолёт' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Поезд' })).toBeDisabled();
+    expect(screen.getByText(/Вид транспорта не меняется/)).toBeInTheDocument();
     expect(screen.getByLabelText('Номер рейса')).toHaveValue('SU 1148');
     expect(
       screen.getByRole('button', { name: /Аэропорт вылета: Москва · SVO/ }),
@@ -134,6 +182,22 @@ describe('TripForm', () => {
       estimated_arrival: '2026-08-22T13:10:00',
     });
     expect(await screen.findByTestId('location')).toHaveTextContent(new RegExp(`^${LIST}$`));
+  });
+
+  it('правка поезда: вокзалы и подписи по режиму', async () => {
+    api.updateTrip.mockResolvedValue(train);
+    renderForm(`${LIST}/${train.id}`);
+
+    expect(await screen.findByRole('heading', { name: 'Рейс 001А' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Поезд' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText('Номер поезда')).toHaveValue('001А');
+    expect(
+      screen.getByRole('button', { name: /Вокзал отправления: Москва · MOW-LEN/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Вокзал прибытия: Санкт-Петербург · SPB-MOS/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/Расчётное время прибытия/)).toBeInTheDocument();
   });
 
   it('рейса нет в списке — «Рейс не найден»', async () => {

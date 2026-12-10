@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import type { AdminParticipant, Counters } from '../../api/types';
 import { EVENT_ID, makeEvent } from '../../test/events';
-import { makeContact, makeTrip } from '../../test/fixtures';
+import { makeContact, makeTrainTrip, makeTrip } from '../../test/fixtures';
 import { makeApplication, makeTransfer } from '../../test/myTrip';
 import { renderRoute } from '../../test/render';
 import { AdminHub } from './AdminHub';
@@ -200,7 +200,7 @@ describe('AdminHub — вкладка «Участники»', () => {
     renderHub();
     const card = await screen.findByRole('article', { name: 'Луна Сокол' });
     expect(within(card).getByText('+1')).toBeInTheDocument();
-    expect(within(card).getByText('SU 1148 · прилёт 12:25')).toBeInTheDocument();
+    expect(within(card).getByText('SU 1148 · прибытие 12:25')).toBeInTheDocument();
     expect(within(card).getByText('Багаж: 2 чемодана · Ждёт: 15 минут')).toBeInTheDocument();
     expect(within(card).getByText('Попутчики найдены')).toBeInTheDocument();
     expect(within(card).getByText('На месте')).toBeInTheDocument();
@@ -212,7 +212,7 @@ describe('AdminHub — вкладка «Участники»', () => {
     );
   });
 
-  it('время прилёта — в поясе аэропорта прилёта; «Не ждёт», «Уехал»', async () => {
+  it('время прибытия — в поясе точки прибытия; «Не ждёт», «Уехал»', async () => {
     const trip = makeTrip({
       effective_arrival: '2026-08-22T07:25:00+00:00',
       arrival_location: { ...makeTrip().arrival_location, timezone: 'Asia/Yekaterinburg' },
@@ -233,10 +233,25 @@ describe('AdminHub — вкладка «Участники»', () => {
     });
     renderHub();
     const card = await screen.findByRole('article', { name: 'Луна Сокол' });
-    expect(within(card).getByText('SU 1148 · прилёт 12:25')).toBeInTheDocument();
+    expect(within(card).getByText('SU 1148 · прибытие 12:25')).toBeInTheDocument();
     expect(within(card).getByText('Багаж: только ручная кладь · Не ждёт')).toBeInTheDocument();
     expect(within(card).getByText('Уехал')).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: /Трансфер/ })).not.toBeInTheDocument();
+  });
+
+  it('карточка поезда: номер, вокзалы и статус по режиму', async () => {
+    api.fetchAdminParticipants.mockResolvedValue({
+      counters: COUNTERS,
+      participants: [
+        participant({
+          application: makeApplication({ trip: makeTrainTrip({ status: 'departed' }) }),
+        }),
+      ],
+    });
+    renderHub();
+    const card = await screen.findByRole('article', { name: 'Луна Сокол' });
+    expect(within(card).getByText('001А · прибытие 08:20')).toBeInTheDocument();
+    expect(within(card).getByText('Москва → Санкт-Петербург · Отправился')).toBeInTheDocument();
   });
 
   it('без заявки — «Заявка не заполнена»; контакты текстом и ссылками', async () => {

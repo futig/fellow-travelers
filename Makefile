@@ -68,7 +68,7 @@ db-stop: ## Остановить Postgres (данные сохраняются)
 migrate: ## Накатить миграции
 	cd $(BACKEND) && $(BIN)/alembic upgrade head
 
-seed: ## Справочник аэропортов (идемпотентно)
+seed: ## Справочник аэропортов и вокзалов (идемпотентно)
 	cd $(BACKEND) && $(PY) -m app.seeds.locations
 
 # DEBUG=true только для скрипта: env перекрывает .env, а uvicorn не печатает весь SQL.

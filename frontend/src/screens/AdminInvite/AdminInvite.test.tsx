@@ -50,7 +50,7 @@ describe('AdminInvite', () => {
     expect(url.origin + url.pathname).toBe('https://t.me/share/url');
     expect(url.searchParams.get('url')).toBe(LINK);
     expect(url.searchParams.get('text')).toBe(
-      'Присоединяйтесь к группе «Слёт в Геленджике» — подберём попутчиков из аэропорта',
+      'Присоединяйтесь к группе «Слёт в Геленджике» — подберём попутчиков для такси',
     );
   });
 

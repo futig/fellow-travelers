@@ -12,19 +12,19 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.bot.sender import build_bot
 from app.db import get_session_factory
-from app.flights import FlightProvider
 from app.observability import metrics
-from app.services.flights import get_provider, poll_due_trips
+from app.providers import TripProvider
 from app.services.jobs import observe_queue, process_next
 from app.services.notifications import has_pending_notification, process_next_notification
 from app.services.retention import delete_expired_events
+from app.services.trips_provider import get_provider, poll_due_trips
 
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 2.0
 # скан «кто созрел для опроса» раз в полминуты: сами рейсы опрашиваются по своим интервалам
 # (`poll_after`), скан только находит дью-рейсы, поэтому чаще него не нужно
-FLIGHTS_SCAN_INTERVAL_SECONDS = 30.0
+PROVIDER_SCAN_INTERVAL_SECONDS = 30.0
 # удаление по правилу хранения (M-06) — раз в час: группы удаляются с недельным запасом
 # времени, часовая гранулярность достаточна, чаще гонять DELETE незачем
 RETENTION_SCAN_INTERVAL_SECONDS = 3600.0
@@ -79,7 +79,7 @@ async def run(
     *,
     poll_interval: float = POLL_INTERVAL_SECONDS,
     notify_bot: Bot | None = None,
-    flight_provider_factory: Callable[[], FlightProvider | None] = get_provider,
+    provider_factory: Callable[[], TripProvider | None] = get_provider,
 ) -> None:
     """Выполняет готовые задания и рассылает готовые уведомления, пока `stop` не выставлен.
 
@@ -88,8 +88,9 @@ async def run(
     видит БД). За один опрос берёт задания одно за другим, пока очередь не опустеет, затем
     так же дренит уведомления (своя таблица `notifications`; готовый Bot можно передать в
     `notify_bot`, иначе он строится при первой непустой очереди). После очередей, не чаще
-    `FLIGHTS_SCAN_INTERVAL_SECONDS`, опрашивает у поставщика дью-рейсы: фабрика поставщика
-    вызывается один раз при старте — `None` (токен не задан) и опрос рейсов выключен совсем.
+    `PROVIDER_SCAN_INTERVAL_SECONDS`, опрашивает у поставщика дью-рейсы: фабрика поставщика
+    вызывается один раз при старте — `None` (ключ `YANDEX_RASP_API_KEY` не задан) и опрос
+    рейсов выключен совсем.
     После очередей и рейсов, не чаще `RETENTION_SCAN_INTERVAL_SECONDS`, удаляет группы с
     истёкшим сроком хранения (M-06). Задание или уведомление, взятые до `stop`, доводятся до
     конца: останавливается только сам цикл. Любая ошибка цикла (БД недоступна, таблицы ещё
@@ -108,8 +109,8 @@ async def run(
     session_factory = get_session_factory()
     bot = notify_bot
     notifications_disabled = False
-    provider = flight_provider_factory()
-    next_flights_scan = time.monotonic()
+    provider = provider_factory()
+    next_provider_scan = time.monotonic()
     next_retention_scan = time.monotonic()
     while not stop.is_set():
         try:
@@ -126,10 +127,10 @@ async def run(
                         "BOT_TOKEN не соответствует формату Telegram: рассылка уведомлений "
                         "отключена до перезапуска воркера"
                     )
-            if provider is not None and time.monotonic() >= next_flights_scan:
+            if provider is not None and time.monotonic() >= next_provider_scan:
                 # пауза выставляется до скана: упавший (БД недоступна) повторится на следующем
                 # тике цикла, как и остальной цикл, а не на каждом тике полминутной паузы
-                next_flights_scan = time.monotonic() + FLIGHTS_SCAN_INTERVAL_SECONDS
+                next_provider_scan = time.monotonic() + PROVIDER_SCAN_INTERVAL_SECONDS
                 polled = await poll_due_trips(session_factory, provider)
                 if polled:
                     logger.info("Опрошено рейсов у поставщика: %d", polled)

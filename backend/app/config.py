@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BOT_USERNAME = re.compile(r"[A-Za-z0-9_]{5,32}")
 
-_AEROAPI_BASE_URL = "https://aeroapi.flightaware.com/aeroapi"
+_YANDEX_RASP_BASE_URL = "https://api.rasp.yandex-net.ru/v3.0"
 
 
 class Settings(BaseSettings):
@@ -25,9 +25,11 @@ class Settings(BaseSettings):
     # порт, на котором воркер отдаёт метрики Prometheus (только внутри сети compose)
     worker_metrics_port: int = Field(default=9100, ge=1, le=65535)
     web_app_url: str | None = None
-    # без токена поиск рейсов недоступен: поиск отвечает 503, воркер не опрашивает рейсы
-    flight_provider_token: SecretStr = SecretStr("")
-    flight_provider_base_url: str = _AEROAPI_BASE_URL
+    # без ключа поиск рейсов недоступен: поиск отвечает 503, воркер не опрашивает рейсы
+    yandex_rasp_api_key: SecretStr = SecretStr("")
+    yandex_rasp_base_url: str = _YANDEX_RASP_BASE_URL
+    # суточный бюджет запросов воркера к API; 0 — опрос выключен
+    yandex_rasp_poll_budget: int = Field(default=400, ge=0)
     # ключ для ссылки перехода в Яндекс Go (`appmetrica_tracking_id`), без него ссылка не строится
     yandex_go_tracking_id: str | None = None
 
@@ -55,22 +57,16 @@ class Settings(BaseSettings):
             raise ValueError("WEB_APP_URL: ожидается адрес с https://")
         return url.rstrip("/")
 
-    @field_validator("flight_provider_token", mode="before")
+    @field_validator("yandex_rasp_base_url")
     @classmethod
-    def _keep_empty_flight_token(cls, value: object) -> object:
-        """Пустая строка окружения — легитимное «токен не задан»: отдаём pydantic как есть."""
-        return value
-
-    @field_validator("flight_provider_base_url")
-    @classmethod
-    def _check_flight_provider_base_url(cls, value: str) -> str:
-        """Пустое значение — публичный адрес по умолчанию; иначе адрес обязан начинаться с http."""
+    def _check_yandex_rasp_base_url(cls, value: str) -> str:
+        """Пустое значение — публичный адрес по умолчанию; иначе адрес без завершающего слэша."""
         url = value.strip()
         if not url:
-            return _AEROAPI_BASE_URL
+            return _YANDEX_RASP_BASE_URL
         if not url.startswith("http"):
-            raise ValueError("FLIGHT_PROVIDER_BASE_URL: ожидается адрес, начинающийся с http")
-        return url
+            raise ValueError("YANDEX_RASP_BASE_URL: ожидается адрес, начинающийся с http")
+        return url.rstrip("/")
 
     @field_validator("telegram_relay_url", mode="before")
     @classmethod

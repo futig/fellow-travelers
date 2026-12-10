@@ -31,7 +31,6 @@ services:
       DEBUG: "${DEBUG}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       WORKER_METRICS_PORT: "${WORKER_METRICS_PORT:-9100}"
-      FLIGHT_PROVIDER_TOKEN: "${FLIGHT_PROVIDER_TOKEN}"
       YANDEX_GO_TRACKING_ID: "${YANDEX_GO_TRACKING_ID}"
     volumes:
       - /var/lib/fellow-travelers/secrets/${SECRETS_RELEASE}/api:/run/secrets:ro
@@ -104,7 +103,6 @@ services:
       DEBUG: "${DEBUG}"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
       WORKER_METRICS_PORT: "${WORKER_METRICS_PORT:-9100}"
-      FLIGHT_PROVIDER_TOKEN: "${FLIGHT_PROVIDER_TOKEN}"
       YANDEX_GO_TRACKING_ID: "${YANDEX_GO_TRACKING_ID}"
     volumes:
       - /var/lib/fellow-travelers/secrets/${SECRETS_RELEASE}/api:/run/secrets:ro

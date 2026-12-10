@@ -41,6 +41,72 @@
   color: var(--text-soft);
 }
 
+/* Переключатель «Самолёт / Поезд». */
+.mode {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.modeLegend {
+  padding: 0;
+  font-size: 16px;
+  line-height: 22px;
+  color: var(--text-heavy);
+}
+
+.modeButtons {
+  display: flex;
+  gap: 8px;
+}
+
+.modeButton {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-accent);
+  border-radius: var(--radius-m);
+  background: var(--shape-base);
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text-accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.modeButton:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.modeButtonActive {
+  border-color: var(--shape-dark);
+  background: var(--shape-dark);
+  color: var(--text-inverted-heavy);
+}
+
+/* Атрибуция данных поставщика под списком рейсов. */
+.attribution {
+  margin: 0;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  color: var(--text-pale);
+}
+
+.attribution a {
+  color: var(--text-accent);
+}
+
 /* Список опций шага сразу под шапкой. */
 .options {
   display: flex;

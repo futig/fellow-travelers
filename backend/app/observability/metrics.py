@@ -2,7 +2,7 @@
 
 Идентификаторов и значений из пути (invite-код, uuid) в лейблах нет: `route` — шаблон маршрута,
 `method` — из списка стандартных методов, `status` — число, остальные лейблы — значения
-закрытых `StrEnum` (триггер и вид размещения ниже, `AuditReason`, `FlightPollOutcome`,
+закрытых `StrEnum` (триггер и вид размещения ниже, `AuditReason`, `TripPollOutcome`,
 `JobKind`, `JobOutcome`, `JobStatus`, `NotifyKind`). Иначе число рядов росло бы без границы.
 
 Счётчики подбора и воркера обновляются после commit (см. `app.observability.deferred`), поэтому
@@ -49,12 +49,12 @@ class PlacementKind(StrEnum):
     NONE = "none"
 
 
-class FlightPollOutcome(StrEnum):
+class TripPollOutcome(StrEnum):
     """Чем кончился опрос рейса у поставщика воркером."""
 
     OK = "ok"  # поставщик отдал данные, рейс изменился
     NO_CHANGE = "no_change"  # данные совпали с сохранёнными
-    NO_DATA = "no_data"  # поставщик не знает такого рейса (`fetch` вернул None)
+    NO_DATA = "no_data"  # поставщик не знает такого рейса (`refresh` вернул None)
     ERROR = "error"  # поставщик недоступен (`ProviderUnavailableError`)
 
 
@@ -101,8 +101,8 @@ worker_last_poll_timestamp_seconds = Gauge(
     "ft_worker_last_poll_timestamp_seconds",
     "Unix-время последнего опроса очереди воркером",
 )
-flight_polls_total = Counter(
-    "ft_flight_polls_total",
+trip_polls_total = Counter(
+    "ft_trip_polls_total",
     "Опросы рейсов у поставщика воркером по исходу",
     ["outcome"],
 )

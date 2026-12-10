@@ -28,6 +28,7 @@ export function makeMember(overrides: Partial<TransferMember> = {}): TransferMem
     contact: makeContact(),
     passengers: 1,
     baggage_count: 1,
+    trip_mode: 'flight',
     trip_number: 'SU1148',
     effective_arrival: '2026-08-22T12:25:00+03:00',
     at_meeting_point: false,

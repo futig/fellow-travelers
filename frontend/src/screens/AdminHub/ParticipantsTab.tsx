@@ -4,7 +4,7 @@ import type { ParticipantsFilters } from '../../api/admin';
 import { useAdminParticipants, useAdminTransfers } from '../../api/hooks';
 import type { ApplicationStatus, Trip } from '../../api/types';
 import { formatDayMonth } from '../../lib/datetime';
-import { formatFlightNumber } from '../../lib/format';
+import { formatTripNumber } from '../../lib/trip';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
 import { Icon } from '../../ui/Icon/Icon';
@@ -17,7 +17,7 @@ import { TabError } from './TabError';
 
 /** Подпись рейса в фильтре: «SU 1148 · 22 августа». */
 function tripLabel(trip: Trip): string {
-  return `${formatFlightNumber(trip.number)} · ${formatDayMonth(trip.scheduled_departure, trip.departure_location.timezone)}`;
+  return `${formatTripNumber(trip.number, trip.mode)} · ${formatDayMonth(trip.scheduled_departure, trip.departure_location.timezone)}`;
 }
 
 interface Props {

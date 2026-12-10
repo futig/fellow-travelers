@@ -9,13 +9,14 @@ import {
   readTripFilters,
   setTab,
   setTrip,
-  setTripAirport,
+  setTripArrival,
   sortParticipants,
   sortTransfers,
   toggleStatus,
   toggleTripStatus,
   transferNumbers,
   transferState,
+  TRIP_STATUS_FILTERS,
 } from './admin';
 
 function participant(name: string, arrival: string | null): AdminParticipant {
@@ -55,23 +56,25 @@ describe('вкладки и фильтры', () => {
     expect(setTab(new URLSearchParams(), 'transfers').get('tab')).toBe('transfers');
   });
 
-  it('рейсы: статусы в порядке чипов и аэропорт', () => {
+  it('рейсы: статусы в порядке чипов и точка прибытия', () => {
+    expect(TRIP_STATUS_FILTERS.find((s) => s.id === 'departed')?.label).toBe('Отправились');
+    expect(TRIP_STATUS_FILTERS.find((s) => s.id === 'landed')?.label).toBe('Прибыли');
     expect(readTripFilters(new URLSearchParams())).toEqual({ status: [] });
     expect(
       readTripFilters(
-        new URLSearchParams('status=landed&status=bogus&status=delayed&airport=a&trip=t'),
+        new URLSearchParams('status=landed&status=bogus&status=delayed&arrival=a&trip=t'),
       ),
-    ).toEqual({ status: ['delayed', 'landed'], airport: 'a' });
+    ).toEqual({ status: ['delayed', 'landed'], arrival: 'a' });
 
-    let p = new URLSearchParams('airport=a');
+    let p = new URLSearchParams('arrival=a');
     p = toggleTripStatus(p, 'cancelled');
     p = toggleTripStatus(p, 'delayed');
-    expect(p.toString()).toBe('airport=a&status=delayed&status=cancelled');
+    expect(p.toString()).toBe('arrival=a&status=delayed&status=cancelled');
     p = toggleTripStatus(p, 'delayed');
     expect(p.getAll('status')).toEqual(['cancelled']);
-    p = setTripAirport(p, 'b');
-    expect(p.get('airport')).toBe('b');
-    expect(setTripAirport(p, '').has('airport')).toBe(false);
+    p = setTripArrival(p, 'b');
+    expect(p.get('arrival')).toBe('b');
+    expect(setTripArrival(p, '').has('arrival')).toBe(false);
   });
 });
 
@@ -108,12 +111,25 @@ describe('трансферы', () => {
 });
 
 describe('adminMemberCaption', () => {
-  it('рейс и время в смещении аэропорта прилёта', () => {
+  it('рейс и время в смещении точки прибытия', () => {
     const member = makeMember({
+      trip_mode: 'flight',
       trip_number: 'SU1108',
       effective_arrival: '2026-08-22T12:40:00+05:00',
     });
     expect(adminMemberCaption(member)).toEqual({ text: 'SU 1108 • 12:40', mark: null });
+  });
+
+  it('поездной номер не форматируется как авиарейс', () => {
+    expect(
+      adminMemberCaption(
+        makeMember({
+          trip_mode: 'train',
+          trip_number: '724',
+          effective_arrival: '2026-08-23T08:20:00+03:00',
+        }),
+      ).text,
+    ).toBe('724 • 08:20');
   });
 
   it('отметки и «Это вы»', () => {

@@ -8,6 +8,7 @@ import {
   openExternal,
 } from '../../lib/links';
 import { yandexMapsUrl } from '../../lib/maps';
+import { type TripMode, locationKindForMode, pointPlacePhrase, tripWords } from '../../lib/trip';
 import { Button } from '../../ui/Button/Button';
 import { EmptyState } from '../../ui/EmptyState/EmptyState';
 import { FellowList } from '../../ui/FellowList/FellowList';
@@ -16,14 +17,15 @@ import { SectionHeader } from '../../ui/SectionHeader/SectionHeader';
 import styles from './MyTrip.module.css';
 import { everyoneAtMeetingPoint, memberCaption } from './phase';
 
-/** «Как найтись в аэропорту»: инструкция, место сбора, посадка в такси, общий чат. */
-export function MeetSection({ event }: { event: Event }) {
+/** «Как найтись» без вида транспорта или «Как найтись в аэропорту / на вокзале». */
+export function MeetSection({ event, mode }: { event: Event; mode?: TripMode }) {
   const meeting = event.meeting_point.address;
   const pickup = event.pickup_point.address;
   const chatUrl = event.chat_url;
+  const title = mode ? `Как найтись ${pointPlacePhrase(locationKindForMode(mode))}` : 'Как найтись';
   return (
-    <section className={styles.section} aria-label="Как найтись в аэропорту">
-      <SectionHeader title="Как найтись в аэропорту" />
+    <section className={styles.section} aria-label={title}>
+      <SectionHeader title={title} />
       {event.meeting_instruction && (
         <p className={styles.instruction}>{event.meeting_instruction}</p>
       )}
@@ -89,7 +91,7 @@ export function FellowsSection({
       <section className={styles.section}>
         <SectionHeader
           title="Вы едете один"
-          description="Когда прилетите, отправляйтесь к точке посадки такси"
+          description={`Когда ${tripWords(app.trip.mode).whenYouArrive}, отправляйтесь к точке посадки такси`}
         />
         <Button
           variant="secondary"

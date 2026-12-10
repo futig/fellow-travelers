@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { InitialEntry } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,15 @@ import { ApiError } from '../../api/errors';
 import type { Me } from '../../api/me';
 import type { Application, Trip } from '../../api/types';
 import { EVENT_ID } from '../../test/events';
-import { GDZ, SVO, makeTrip } from '../../test/fixtures';
+import {
+  GDZ,
+  MSK_LEN,
+  SPB_MOS,
+  SVO,
+  makeProviderTrip,
+  makeTrainTrip,
+  makeTrip,
+} from '../../test/fixtures';
 import { renderRoute } from '../../test/render';
 import { ApplicationWizard } from './ApplicationWizard';
 
@@ -15,7 +23,9 @@ const api = vi.hoisted(() => ({
   fetchEventTrips: vi.fn(),
   fetchMyApplication: vi.fn(),
   upsertMyApplication: vi.fn(),
-  searchFlights: vi.fn(),
+  searchProviderTrips: vi.fn(),
+  saveProviderTrip: vi.fn(),
+  searchLocations: vi.fn(),
 }));
 /** Обработчик BackButton Telegram, который зарегистрировал экран. */
 const backButton = vi.hoisted(() => ({ handler: null as null | (() => void) }));
@@ -28,9 +38,14 @@ vi.mock('../../api/trips', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/trips')>()),
   fetchEventTrips: api.fetchEventTrips,
 }));
-vi.mock('../../api/flights', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../api/flights')>()),
-  searchFlights: api.searchFlights,
+vi.mock('../../api/tripSearch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/tripSearch')>()),
+  searchProviderTrips: api.searchProviderTrips,
+  saveProviderTrip: api.saveProviderTrip,
+}));
+vi.mock('../../api/locations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/locations')>()),
+  searchLocations: api.searchLocations,
 }));
 vi.mock('../../api/applications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/applications')>()),
@@ -84,6 +99,7 @@ const u6night = makeTrip({
   scheduled_arrival: '2026-08-22T03:00:00+03:00',
   effective_arrival: '2026-08-22T03:00:00+03:00',
 });
+const train = makeTrainTrip();
 
 function makeApplication(overrides: Partial<Application> = {}): Application {
   return {
@@ -135,12 +151,46 @@ async function pickMoscowFlight(trip: Trip = su1148) {
   await click(new RegExp(trip.number.slice(2)));
 }
 
+/** Шаг 1 → экран поиска рейса по маршруту. */
+async function openRouteSearch() {
+  await profileNext();
+  await click(/Найти рейс или поезд по маршруту/);
+  expect(await heading('Найдите рейс')).toBeInTheDocument();
+}
+
+async function pickPoint(label: string, query: string, option: RegExp) {
+  await userEvent.type(await screen.findByLabelText(label), query);
+  await userEvent.click(await screen.findByRole('button', { name: option }));
+}
+
+/** Аэропорты Москва → Геленджик и дата 22 августа. */
+async function fillFlightRoute(date = '2026-08-22') {
+  await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
+  await pickPoint('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
+  fireEvent.change(screen.getByLabelText('Дата отправления'), { target: { value: date } });
+}
+
+/** Вокзалы Москва → Санкт-Петербург и дата 22 августа. */
+async function fillTrainRoute(date = '2026-08-22') {
+  await click('Поезд');
+  await pickPoint('Вокзал отправления', 'мос', /Москва · MOW-LEN/);
+  await pickPoint('Вокзал прибытия', 'пит', /Санкт-Петербург · SPB-MOS/);
+  fireEvent.change(screen.getByLabelText('Дата отправления'), { target: { value: date } });
+}
+
 describe('ApplicationWizard', () => {
   beforeEach(() => {
     backButton.handler = null;
     api.fetchMe.mockReset().mockResolvedValue(me);
     api.fetchEventTrips.mockReset().mockResolvedValue([su1148, su1150, u6night]);
-    api.searchFlights.mockReset().mockResolvedValue([]);
+    api.searchProviderTrips.mockReset().mockResolvedValue([]);
+    api.saveProviderTrip.mockReset();
+    api.searchLocations.mockReset().mockImplementation(async (q: string, kind: string) => {
+      if (kind === 'station') {
+        return q.toLowerCase().startsWith('пит') ? [SPB_MOS] : [MSK_LEN];
+      }
+      return q.toLowerCase().startsWith('мос') ? [SVO] : [GDZ];
+    });
     api.fetchMyApplication
       .mockReset()
       .mockRejectedValue(new ApiError(404, 'NOT_FOUND', 'Заявка не найдена'));
@@ -153,15 +203,12 @@ describe('ApplicationWizard', () => {
     renderWizard();
     expect(await heading('Ваши данные')).toBeInTheDocument();
     expect(screen.getByText('Шаг 1 из 5')).toBeInTheDocument();
-
     await profileNext();
-    expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
-    expect(
-      screen.getByText('Выберите город, из которого летите рейсом в Геленджик'),
-    ).toBeInTheDocument();
+    expect(await heading('Откуда едете?')).toBeInTheDocument();
+    expect(screen.getByText('Выберите город, из которого едете в Геленджик')).toBeInTheDocument();
     const options = screen.getAllByRole('button').map((b) => b.textContent);
     expect(options).toEqual([
-      expect.stringContaining('Найти по номеру рейса'),
+      expect.stringContaining('Найти рейс или поезд по маршруту'),
       expect.stringContaining('Екатеринбург'),
       expect.stringContaining('Москва'),
     ]);
@@ -174,6 +221,8 @@ describe('ApplicationWizard', () => {
       expect.stringContaining('SU 1150 · 22 августа'),
       expect.stringContaining('SU 1148 · 22 августа'),
     ]);
+    // Все рейсы ручные — атрибуции Яндекса нет.
+    expect(screen.queryByRole('link', { name: 'Яндекс.Расписания' })).not.toBeInTheDocument();
 
     await click(/SU 1148/);
     expect(await heading('Летите с кем-то?')).toBeInTheDocument();
@@ -205,6 +254,51 @@ describe('ApplicationWizard', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent(GROUP);
   });
 
+  it('поезд: список, шаги «Едете/Еду» и сводка по режиму', async () => {
+    api.fetchEventTrips.mockResolvedValue([su1148, su1150, u6night, train]);
+    renderWizard();
+    await profileNext();
+    await click('Москва');
+    await heading('Выберите рейс');
+    await click(/001А/);
+
+    expect(await heading('Едете с кем-то?')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Нет, еду один/ })).toBeInTheDocument();
+    await click(/Нет, еду один/);
+
+    expect(await heading('Багаж')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Еду с багажом/ })).toBeInTheDocument();
+    expect(screen.getByText('Сразу выйду из зоны прибытия')).toBeInTheDocument();
+    await click(/Только ручная кладь/);
+
+    expect(await heading('Сколько готовы ждать попутчиков?')).toBeInTheDocument();
+    expect(screen.getByText(/по времени прибытия по расписанию/)).toBeInTheDocument();
+    await click('Не хочу ждать');
+
+    expect(await heading('Всё верно?')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+    expect(screen.getByText('Еду один')).toBeInTheDocument();
+  });
+
+  it('город: под списком — ссылка на Яндекс.Расписания, если есть рейс поставщика', async () => {
+    const provider = makeTrip({
+      id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+      number: 'SU1199',
+      source: 'provider',
+    });
+    api.fetchEventTrips.mockResolvedValue([su1148, provider]);
+    renderWizard();
+    await profileNext();
+    await click('Москва');
+    await heading('Выберите рейс');
+
+    expect(screen.getByText(/Данные предоставлены сервисом/)).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Яндекс.Расписания' });
+    expect(link).toHaveAttribute('href', 'https://rasp.yandex.ru/');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
   it('открыт первым: после отправки — на группу с заменой', async () => {
     const { router } = renderWizard(APPLY, []);
     await pickMoscowFlight();
@@ -233,89 +327,193 @@ describe('ApplicationWizard', () => {
     });
   });
 
-  describe('поиск по номеру', () => {
-    async function search(number: string, date: string) {
-      await profileNext();
-      await click(/Найти по номеру рейса/);
-      const next = await screen.findByRole('button', { name: /Далее/ });
-      expect(next).toBeDisabled();
-      await userEvent.type(screen.getByLabelText('Номер рейса'), number);
-      expect(next).toBeDisabled();
-      await userEvent.type(screen.getByLabelText('Дата'), date);
-      expect(next).toBeEnabled();
-      await userEvent.click(next);
-    }
-
-    it('одно совпадение по дате в поясе аэропорта вылета → «Это ваш рейс?»', async () => {
+  describe('поиск по маршруту', () => {
+    it('форма: «Найти» заблокирована без точек и даты, смена режима сбрасывает точки', async () => {
       renderWizard();
-      await search('u6 115', '2026-08-22');
-      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
-      expect(screen.getByRole('region', { name: 'Рейс U6 115' })).toBeInTheDocument();
+      await openRouteSearch();
+      expect(screen.getByRole('button', { name: 'Найти' })).toBeDisabled();
 
-      // «Нет» — назад к вводу, значения сохранены.
-      await click('Нет');
-      expect(await screen.findByLabelText('Номер рейса')).toHaveValue('u6 115');
-      await click(/Далее/);
-      await click('Да');
+      await pickPoint('Аэропорт вылета', 'мос', /Москва · SVO/);
+      await pickPoint('Аэропорт прилёта', 'гел', /Геленджик · GDZ/);
+      expect(screen.getByRole('button', { name: 'Найти' })).toBeDisabled();
+
+      fireEvent.change(screen.getByLabelText('Дата отправления'), {
+        target: { value: '2026-08-22' },
+      });
+      expect(screen.getByRole('button', { name: 'Найти' })).toBeEnabled();
+
+      await click('Поезд');
+      expect(screen.getByLabelText('Вокзал отправления')).toHaveValue('');
+      expect(screen.getByLabelText('Вокзал прибытия')).toHaveValue('');
+      expect(screen.getByRole('button', { name: 'Найти' })).toBeDisabled();
+    });
+
+    it('самолёт: без номера показывает все рейсы, выбор сохраняет рейс в группу', async () => {
+      const early = makeProviderTrip({ provider_ref: 'flight-early', number: 'SU1234' });
+      const late = makeProviderTrip({
+        provider_ref: 'flight-late',
+        number: 'SU1250',
+        scheduled_departure: '2026-08-22T18:00:00+03:00',
+        scheduled_arrival: '2026-08-22T21:00:00+03:00',
+        effective_arrival: '2026-08-22T21:00:00+03:00',
+      });
+      api.searchProviderTrips.mockResolvedValue([early, late]);
+      api.saveProviderTrip.mockResolvedValue(
+        makeTrip({ id: 'saved-flight', number: 'SU1234', source: 'provider' }),
+      );
+
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Выберите рейс')).toBeInTheDocument();
+      expect(api.searchProviderTrips).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'flight',
+        departure_location_id: SVO.id,
+        arrival_location_id: GDZ.id,
+        date: '2026-08-22',
+      });
+      expect(screen.getAllByRole('region', { name: /Рейс SU 12/ })).toHaveLength(2);
+
+      await click(/Выбрать рейс SU 1234/);
+      expect(api.saveProviderTrip).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'flight',
+        provider_ref: 'flight-early',
+        number: 'SU1234',
+        departure_location_id: SVO.id,
+        arrival_location_id: GDZ.id,
+        scheduled_departure: early.scheduled_departure,
+        scheduled_arrival: early.scheduled_arrival,
+      });
       expect(await heading('Летите с кем-то?')).toBeInTheDocument();
     });
 
-    it('UTC-дата рейса не находит ночной рейс', async () => {
-      renderWizard();
-      await search('U6115', '2026-08-21');
-      expect(await heading('Мы не нашли рейсы')).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Проверьте номер рейса и дату. Если рейса нет в списке — напишите организатору',
-        ),
-      ).toBeInTheDocument();
-      await click(/Назад/);
-      expect(await screen.findByLabelText('Номер рейса')).toHaveValue('U6115');
-    });
-
-    it('несколько совпадений — список', async () => {
-      const second = makeTrip({
-        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-        scheduled_departure: '2026-08-22T18:00:00+03:00',
+    it('поезд: вокзалы, одно совпадение и сохранение с режимом train', async () => {
+      const found = makeProviderTrip({
+        provider_ref: 'train-thread',
+        mode: 'train',
+        number: '001А',
+        departure_location: MSK_LEN,
+        arrival_location: SPB_MOS,
+        scheduled_departure: '2026-08-22T23:40:00+03:00',
+        scheduled_arrival: '2026-08-23T08:20:00+03:00',
+        effective_arrival: '2026-08-23T08:20:00+03:00',
       });
-      api.fetchEventTrips.mockResolvedValue([second, su1148]);
-      renderWizard();
-      await search('SU1148', '2026-08-22');
-      expect(await heading('Выберите рейс')).toBeInTheDocument();
-      expect(screen.getAllByRole('region', { name: /Рейс SU 1148/ })).toHaveLength(2);
-      expect(screen.getAllByRole('button', { name: /Выбрать рейс SU 1148/ })).toHaveLength(2);
-    });
+      api.searchProviderTrips.mockResolvedValue([found]);
+      api.saveProviderTrip.mockResolvedValue(
+        makeTrainTrip({ id: 'saved-train', source: 'provider' }),
+      );
 
-    it('поставщик нашёл рейс — показываем его и вызываем поиск', async () => {
-      const providerTrip = makeTrip({
-        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-        number: 'SU1234',
-        source: 'provider',
-        status: 'delayed',
-      });
-      api.searchFlights.mockResolvedValue([providerTrip]);
       renderWizard();
-      await search('SU1234', '2026-08-22');
-      expect(api.searchFlights).toHaveBeenCalledWith(EVENT_ID, 'SU1234', '2026-08-22');
+      await openRouteSearch();
+      await fillTrainRoute();
+      await click('Найти');
+
       expect(await heading('Это ваш рейс?')).toBeInTheDocument();
-      expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
-      expect(screen.getByText('● Задержан')).toBeInTheDocument();
-      expect(screen.getByText(/Данные поставщика/)).toBeInTheDocument();
+      expect(api.searchProviderTrips).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'train',
+        departure_location_id: MSK_LEN.id,
+        arrival_location_id: SPB_MOS.id,
+        date: '2026-08-22',
+      });
+      expect(screen.getByRole('region', { name: 'Рейс 001А' })).toBeInTheDocument();
+
+      await click('Да');
+      expect(api.saveProviderTrip).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'train',
+        provider_ref: 'train-thread',
+        number: '001А',
+        departure_location_id: MSK_LEN.id,
+        arrival_location_id: SPB_MOS.id,
+        scheduled_departure: '2026-08-22T23:40:00+03:00',
+        scheduled_arrival: '2026-08-23T08:20:00+03:00',
+      });
+      expect(await heading('Едете с кем-то?')).toBeInTheDocument();
     });
 
-    it('поставщик недоступен — ручные рейсы организатора остаются', async () => {
-      api.searchFlights.mockRejectedValue(
-        new ApiError(503, 'FLIGHT_PROVIDER_UNAVAILABLE', 'Поиск недоступен'),
+    it('номер — необязательный фильтр и уходит в запрос', async () => {
+      api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await userEvent.type(screen.getByLabelText('Номер рейса'), 'su 1234');
+      expect(screen.getByLabelText('Номер рейса')).toHaveValue('SU 1234');
+
+      await click('Найти');
+      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+      expect(api.searchProviderTrips).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'flight',
+        departure_location_id: SVO.id,
+        arrival_location_id: GDZ.id,
+        date: '2026-08-22',
+        number: 'SU1234',
+      });
+    });
+
+    it('рейсов не нашлось — «Мы не нашли рейсы», назад к форме с сохранёнными точками', async () => {
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Мы не нашли рейсы')).toBeInTheDocument();
+      await click('Назад');
+      expect(await heading('Найдите рейс')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт вылета: Москва · SVO/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт прилёта: Геленджик · GDZ/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('поставщик недоступен при поиске — 503 TRIP_PROVIDER_UNAVAILABLE', async () => {
+      api.searchProviderTrips.mockRejectedValue(
+        new ApiError(503, 'TRIP_PROVIDER_UNAVAILABLE', 'Поиск недоступен'),
       );
       renderWizard();
-      await search('SU1148', '2026-08-22');
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Не удалось найти рейсы')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/Сервис поиска рейсов недоступен/);
+      await click('Назад');
+      expect(await heading('Найдите рейс')).toBeInTheDocument();
+    });
+
+    it('сохранение: ошибка API — текст из ответа, карточка рейса остаётся', async () => {
+      api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
+      api.saveProviderTrip.mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', 'Неверное время рейса'),
+      );
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
       expect(await heading('Это ваш рейс?')).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          'Сервис поиска рейсов недоступен. Показываем рейсы, которые внёс организатор.',
-        ),
-      ).toBeInTheDocument();
-      expect(screen.getByRole('region', { name: 'Рейс SU 1148' })).toBeInTheDocument();
+      await click('Да');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Неверное время рейса');
+      expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
+    });
+
+    it('сохранение: 503 инфраструктуры — сообщение из ответа, а не текст поиска', async () => {
+      api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
+      api.saveProviderTrip.mockRejectedValue(
+        new ApiError(503, 'INTERNAL_ERROR', 'Сервис временно недоступен'),
+      );
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Это ваш рейс?')).toBeInTheDocument();
+      await click('Да');
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Сервис временно недоступен');
+      expect(alert).not.toHaveTextContent(/Сервис поиска рейсов недоступен/);
     });
   });
 
@@ -517,7 +715,7 @@ describe('ApplicationWizard', () => {
     pressBack();
     expect(await heading('Выберите рейс')).toBeInTheDocument();
     pressBack();
-    expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
+    expect(await heading('Откуда едете?')).toBeInTheDocument();
     pressBack();
     expect(await heading('Ваши данные')).toBeInTheDocument();
     pressBack();
@@ -531,34 +729,30 @@ describe('ApplicationWizard', () => {
     expect(await screen.findByTestId('location')).toHaveTextContent(GROUP);
   });
 
-  it('рейсов нет → можно искать по номеру; «Обновить» подтягивает список', async () => {
+  it('рейсов нет → можно искать по маршруту; «Обновить» подтягивает список', async () => {
     api.fetchEventTrips.mockResolvedValue([]);
     renderWizard();
     await profileNext();
     expect(await screen.findByText('Организатор ещё не добавил рейсы')).toBeInTheDocument();
     expect(
-      screen.getByText('Можно найти рейс по номеру и дате или написать организатору'),
+      screen.getByText('Можно найти рейс или поезд по маршруту и дате или написать организатору'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Найти по номеру рейса/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Найти рейс или поезд по маршруту/ }),
+    ).toBeInTheDocument();
     api.fetchEventTrips.mockResolvedValue([su1148]);
     await click('Обновить');
     expect(await screen.findByRole('button', { name: 'Москва' })).toBeInTheDocument();
   });
 
-  it('рейсов нет — поиск по номеру у поставщика всё равно доступен', async () => {
+  it('рейсов нет — поиск по маршруту у поставщика всё равно доступен', async () => {
     api.fetchEventTrips.mockResolvedValue([]);
-    const providerTrip = makeTrip({
-      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
-      number: 'SU1234',
-      source: 'provider',
-    });
-    api.searchFlights.mockResolvedValue([providerTrip]);
+    api.searchProviderTrips.mockResolvedValue([makeProviderTrip({ number: 'SU1234' })]);
     renderWizard();
     await profileNext();
-    await click(/Найти по номеру рейса/);
-    await userEvent.type(screen.getByLabelText('Номер рейса'), 'SU1234');
-    await userEvent.type(screen.getByLabelText('Дата'), '2026-08-22');
-    await click(/Далее/);
+    await click(/Найти рейс или поезд по маршруту/);
+    await fillFlightRoute();
+    await click('Найти');
     expect(await heading('Это ваш рейс?')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Рейс SU 1234' })).toBeInTheDocument();
   });
@@ -602,7 +796,7 @@ describe('ApplicationWizard', () => {
       await submitWith(
         new ApiError(422, 'VALIDATION_ERROR', 'Неверные данные', { trip_id: 'Рейс не найден' }),
       );
-      expect(await heading('Откуда прилетаете?')).toBeInTheDocument();
+      expect(await heading('Откуда едете?')).toBeInTheDocument();
       expect(screen.getByRole('alert')).toHaveTextContent(
         'Этот рейс больше недоступен — выберите другой',
       );

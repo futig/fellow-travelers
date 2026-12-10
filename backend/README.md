@@ -43,16 +43,20 @@ docker compose up --build        # API на http://localhost:8000, провер�
 
 Без Docker: `.venv/Scripts/uvicorn app.main:app --reload` (нужен доступный PostgreSQL из `DATABASE_URL`).
 
-## MVP-настройки
+## Настройки поставщика рейсов
 
-Две необязательные переменные (в `.env` или окружении compose, см. `.env.example`):
+Необязательные переменные (в `.env` или окружении compose, см. `.env.example`):
 
-- `FLIGHT_PROVIDER_TOKEN` — токен FlightAware AeroAPI. Без него поиск рейсов (`GET /flights/search`)
-  отвечает 503, а воркер не опрашивает рейсы поставщика.
+- `YANDEX_RASP_API_KEY` — ключ API Яндекс.Расписаний (самолёты и поезда). Без него поиск
+  (`GET /events/{id}/trips/search`) отвечает 503, а воркер не опрашивает рейсы поставщика;
+  ручные рейсы работают.
+- `YANDEX_RASP_BASE_URL` — адрес API, по умолчанию `https://api.rasp.yandex-net.ru/v3.0`.
+- `YANDEX_RASP_POLL_BUDGET` — суточный бюджет запросов воркера к API, по умолчанию 400
+  (бесплатный лимит Яндекса около 480 в сутки, запас оставлен на поиск пользователей).
 - `YANDEX_GO_TRACKING_ID` — ключ `appmetrica_tracking_id` для ссылок Яндекс Go. Без него
   `yandex_go_url` в ответе `GET /my-trip` будет `null`.
 
-Клиент AeroAPI использует aiohttp; зависимость приходит вместе с aiogram (его транспорт), отдельно
+Клиент Яндекса использует aiohttp; зависимость приходит вместе с aiogram (его транспорт), отдельно
 в `pyproject.toml` она не добавлялась.
 
 ## Разработка в браузере без Telegram
@@ -64,7 +68,7 @@ docker compose up --build        # API на http://localhost:8000, провер�
 # backend/.env: BOT_TOKEN=любая-строка, DEBUG=true (без DEBUG скрипт откажется; обход — --force)
 # для удобства: INIT_DATA_MAX_AGE_SECONDS=604800 (initData живёт неделю)
 .venv/Scripts/alembic upgrade head
-.venv/Scripts/python -m app.seeds.locations          # аэропорты
+.venv/Scripts/python -m app.seeds.locations          # аэропорты и вокзалы
 .venv/Scripts/python -m app.dev.users                # 3 пользователя с телефоном (--count до 5)
 .venv/Scripts/uvicorn app.main:app --reload
 ```
@@ -118,7 +122,7 @@ UPDATE background_jobs SET status = 'pending', attempts = 0, run_after = now() W
 .venv/Scripts/alembic revision --autogenerate -m "описание"
 .venv/Scripts/alembic upgrade head
 # в compose: docker compose run --rm api alembic upgrade head
-.venv/Scripts/python -m app.seeds.locations   # справочник аэропортов из data/airports.csv (идемпотентно)
+.venv/Scripts/python -m app.seeds.locations   # аэропорты и вокзалы из data/*.csv (идемпотентно)
 ```
 
 ## Деплой и откат в проде

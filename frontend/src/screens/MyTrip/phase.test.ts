@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeTrip } from '../../test/fixtures';
+import { makeTrainTrip, makeTrip } from '../../test/fixtures';
 import { makeApplication, makeMember, makeMyTrip, makeTransfer } from '../../test/myTrip';
 import { arrivalActionsAvailable, everyoneAtMeetingPoint, memberCaption, tripTitle } from './phase';
 
@@ -31,6 +31,13 @@ describe('tripTitle', () => {
     expect(tripTitle(makeMyTrip({ application: null }), at('2026-08-20T08:00:00+03:00'))).toBe(
       'Слёт в Геленджике',
     );
+  });
+
+  it('поезд: «До отправления» и «В пути, прибытие в …»', () => {
+    const train = makeTrainTrip();
+    const myTrip = makeMyTrip({ application: makeApplication({ trip: train }) });
+    expect(tripTitle(myTrip, at('2026-08-20T08:00:00+03:00'))).toBe('До отправления 2 дня');
+    expect(tripTitle(myTrip, at('2026-08-23T01:00:00+03:00'))).toBe('В пути, прибытие в 08:20');
   });
 });
 
@@ -71,14 +78,35 @@ describe('memberCaption', () => {
       text: 'На месте',
       tone: 'success',
     });
-    expect(memberCaption(makeMember(), me).text).toBe('Летит тем же рейсом');
+    expect(memberCaption(makeMember({ trip_mode: 'flight' }), me).text).toBe('Летит тем же рейсом');
     // Время — в поясе моего аэропорта прилёта (Москва), а не в поясе из строки.
     expect(
       memberCaption(
-        makeMember({ trip_number: 'SU1108', effective_arrival: '2026-08-22T09:40:00Z' }),
+        makeMember({
+          trip_mode: 'flight',
+          trip_number: 'SU1108',
+          effective_arrival: '2026-08-22T09:40:00Z',
+        }),
         me,
       ).text,
     ).toBe('SU 1108 • 12:40');
+  });
+
+  it('поезд: «Едет тем же рейсом» и номер без авиаформатирования', () => {
+    const me = makeApplication({ trip: makeTrainTrip() });
+    expect(memberCaption(makeMember({ trip_mode: 'train', trip_number: '001А' }), me).text).toBe(
+      'Едет тем же рейсом',
+    );
+    expect(
+      memberCaption(
+        makeMember({
+          trip_mode: 'train',
+          trip_number: '724',
+          effective_arrival: '2026-08-23T08:20:00+03:00',
+        }),
+        me,
+      ).text,
+    ).toBe('724 • 08:20');
   });
 });
 

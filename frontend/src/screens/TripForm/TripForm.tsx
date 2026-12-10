@@ -4,7 +4,23 @@ import { useNavigate, useParams } from 'react-router';
 import { ApiError, isApiErrorCode, isUnauthorized } from '../../api/errors';
 import { useCreateTrip, useDeleteTrip, useEvent, useTrips, useUpdateTrip } from '../../api/hooks';
 import type { Trip } from '../../api/types';
-import { formatFlightNumber } from '../../lib/format';
+import {
+  departurePointLabel,
+  departureTimeLabel,
+  arrivalPointLabel,
+  arrivalTimeLabel,
+  estimatedArrivalHint,
+  estimatedArrivalLabel,
+  formatTripNumber,
+  locationKindForMode,
+  modeLabel,
+  normalizeTripNumberInput,
+  pointWordGenitive,
+  TRIP_MODES,
+  tripModeIcon,
+  tripNumberLabel,
+  tripNumberPlaceholder,
+} from '../../lib/trip';
 import { useBack } from '../../lib/useBack';
 import { Button } from '../../ui/Button/Button';
 import { ConfirmScreen } from '../../ui/ConfirmScreen/ConfirmScreen';
@@ -34,6 +50,8 @@ import styles from './TripForm.module.css';
 
 const TRIP_IN_USE_MESSAGE =
   'На этот рейс уже есть заявки — удалить нельзя. Исправьте данные рейса.';
+const MODE_LOCKED_HINT =
+  'Вид транспорта не меняется. Чтобы изменить его, удалите рейс и создайте новый.';
 
 /** Форма рейса: `/events/:id/admin/trips/new` и `/events/:id/admin/trips/:tripId`. */
 export function TripForm() {
@@ -95,6 +113,8 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
   const save = trip ? update : create;
   // Серверные ошибки полей гасим, как только поле поменяли.
   const [edited, setEdited] = useState<Set<TripFormField>>(new Set());
+  // Ошибки точек после смены вида транспорта: их сброс не должен сразу вернуть валидацию.
+  const [cleared, setCleared] = useState<Set<TripFormField>>(new Set());
 
   if ([save.error, remove.error].some((e) => e && isUnauthorized(e))) {
     return <OpenInTelegramScreen />;
@@ -121,15 +141,33 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
   const clientErrors = submitted ? validateTripForm(values) : {};
   const serverErrors = save.error instanceof ApiError ? apiFieldsToTripForm(save.error.fields) : {};
   const errorOf = (field: TripFormField) =>
-    clientErrors[field] ?? (edited.has(field) ? undefined : serverErrors[field]);
+    cleared.has(field)
+      ? undefined
+      : (clientErrors[field] ?? (edited.has(field) ? undefined : serverErrors[field]));
 
   function set<K extends TripFormField>(key: K, value: TripFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }));
     setEdited((s) => new Set(s).add(key));
+    setCleared((s) => {
+      if (!s.has(key)) return s;
+      const next = new Set(s);
+      next.delete(key);
+      return next;
+    });
+  }
+
+  /** Вид транспорта меняет вид точек: старые аэропорты/вокзалы больше не подходят. */
+  function setMode(mode: TripFormValues['mode']) {
+    if (mode === values.mode) return;
+    setValues((v) => ({ ...v, mode, departure: null, arrival: null }));
+    setSubmitted(false);
+    setEdited((s) => new Set(s).add('mode'));
+    setCleared(new Set<TripFormField>(['departure', 'arrival']));
   }
 
   function submit() {
     setSubmitted(true);
+    setCleared(new Set());
     if (Object.keys(validateTripForm(values)).length > 0) return;
     setEdited(new Set());
     if (!trip) {
@@ -141,22 +179,48 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
     else update.mutate({ tripId: trip.id, body }, { onSuccess: onDone });
   }
 
+  const pointKind = locationKindForMode(values.mode);
+
   return (
     <Screen>
       <ScreenHeader
         eyebrow="Администратор"
-        title={trip ? `Рейс ${formatFlightNumber(trip.number)}` : 'Новый рейс'}
-        subtitle="Время — местное, по часовому поясу аэропорта"
+        title={trip ? `Рейс ${formatTripNumber(trip.number, trip.mode)}` : 'Новый рейс'}
+        subtitle={`Время — местное, по часовому поясу ${pointWordGenitive(pointKind)}`}
         onEyebrowClick={onDone}
       />
       <Form onSubmit={submit} aria-busy={save.isPending}>
         <FormFields>
+          <fieldset className={styles.mode}>
+            <legend className={styles.modeLegend}>Вид транспорта</legend>
+            <div className={styles.modeButtons}>
+              {TRIP_MODES.map((mode) => {
+                const ModeIcon = tripModeIcon(mode);
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    className={`${styles.modeButton} ${
+                      values.mode === mode ? styles.modeButtonActive : ''
+                    }`}
+                    aria-pressed={values.mode === mode}
+                    disabled={trip !== undefined}
+                    onClick={() => setMode(mode)}
+                  >
+                    <Icon icon={ModeIcon} size={20} />
+                    {modeLabel(mode)}
+                  </button>
+                );
+              })}
+            </div>
+            {trip && <p className={styles.hint}>{MODE_LOCKED_HINT}</p>}
+          </fieldset>
           <TextInput
-            label="Номер рейса"
+            label={tripNumberLabel(values.mode)}
             value={values.number}
-            onChange={(v) => set('number', v.toUpperCase())}
-            placeholder="SU 1148"
-            hint="Например: SU 1148"
+            onChange={(v) => set('number', normalizeTripNumberInput(v, values.mode))}
+            placeholder={tripNumberPlaceholder(values.mode)}
+            hint={`Например: ${tripNumberPlaceholder(values.mode)}`}
             maxLength={TRIP_NUMBER_MAX}
             autoCapitalize="characters"
             autoComplete="off"
@@ -164,19 +228,23 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
             required
           />
           <LocationPicker
-            label="Аэропорт вылета"
+            key={`departure-${values.mode}`}
+            label={departurePointLabel(values.mode)}
+            kind={pointKind}
             value={values.departure}
             onChange={(v) => set('departure', v)}
             error={errorOf('departure')}
           />
           <LocationPicker
-            label="Аэропорт прилёта"
+            key={`arrival-${values.mode}`}
+            label={arrivalPointLabel(values.mode)}
+            kind={pointKind}
             value={values.arrival}
             onChange={(v) => set('arrival', v)}
             error={errorOf('arrival')}
           />
           <TextInput
-            label="Вылет (местное время аэропорта вылета)"
+            label={departureTimeLabel(values.mode)}
             type="datetime-local"
             value={values.departure_at}
             onChange={(v) => set('departure_at', v)}
@@ -184,7 +252,7 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
             required
           />
           <TextInput
-            label="Прилёт (местное время аэропорта прилёта)"
+            label={arrivalTimeLabel(values.mode)}
             type="datetime-local"
             value={values.arrival_at}
             onChange={(v) => set('arrival_at', v)}
@@ -193,11 +261,11 @@ function TripEditor({ eventId, trip, onDone }: EditorProps) {
           />
           {trip && (
             <TextInput
-              label="Расчётное время прилёта (если рейс задерживается)"
+              label={estimatedArrivalLabel(values.mode)}
               type="datetime-local"
               value={values.estimated_at}
               onChange={(v) => set('estimated_at', v)}
-              hint="Необязательно. Очистите поле, если рейс прилетает по расписанию"
+              hint={estimatedArrivalHint(values.mode)}
               error={errorOf('estimated_at')}
             />
           )}

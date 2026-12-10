@@ -3,7 +3,7 @@
 
 Стиль `test_pre_mvp.py`: хелперы (`call`, `join`, `apply`, `mark`, `act`, ...) импортируются
 оттуда, каждый ответ проверяется по контракту, после мутаций — инварианты БД. Поставщик
-рейсов подменяется фейком через `services.flights.get_provider`, бот — фейк с тем же
+рейсов подменяется фейком через `services.trips_provider.get_provider`, бот — фейк с тем же
 `send_message`; воркер вызывается напрямую: `poll_due_trips`, `process_next`,
 `process_next_notification` и `delete_expired_events` — на `shared_session_factory`.
 """
@@ -18,21 +18,24 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.flights import FlightInfo
 from app.models import (
     ActorKind,
     Application,
     AuditAction,
     AuditReason,
+    JobStatus,
     Notification,
+    NotifyKind,
+    TransportMode,
     Trip,
     TripStatus,
 )
-from app.services import flights as flights_service
-from app.services.flights import poll_due_trips
+from app.providers import ProviderTripRef, TripInfo, TripQuery
+from app.services import trips_provider
 from app.services.jobs import JobOutcome, process_next
 from app.services.notifications import process_next_notification
 from app.services.retention import delete_expired_events
+from app.services.trips_provider import poll_due_trips, reset_poll_budget
 from tests.e2e.test_pre_mvp import (
     ADMIN,
     ALICE,
@@ -44,6 +47,7 @@ from tests.e2e.test_pre_mvp import (
     VERA,
     act,
     admin_transfers,
+    airport_id,
     apply,
     assert_invariants,
     call,
@@ -62,7 +66,8 @@ ON_DATE = "2026-11-12"
 TRACKING_ID = "yandex-e2e-id"
 NEW_INSTRUCTION = "Встречаемся у выхода 2, затем к стоянке такси"
 
-# Один номер — три рейса поставщика: пара соседних (10:00 и 10:10) и поздний (13:00).
+# Один номер — три рейса поставщика: пара соседних и поздний. Время — UTC: 07:00 UTC —
+# это 10:00 по Москве, 10:10 UTC — поздний вылет пары, 13:00 UTC — прибытие позднего.
 DEPART_F1 = datetime(2026, 11, 12, 7, 0, tzinfo=UTC)
 ARRIVE_F1 = datetime(2026, 11, 12, 10, 0, tzinfo=UTC)
 DEPART_F2 = datetime(2026, 11, 12, 7, 20, tzinfo=UTC)
@@ -75,8 +80,10 @@ DELAYED_F2 = datetime(2026, 11, 12, 10, 40, tzinfo=UTC)
 POLL_NOW = datetime(2026, 11, 11, 6, 0, tzinfo=UTC)
 POLL_UPDATED_AT = POLL_NOW - timedelta(hours=2)
 
-F1 = FlightInfo(
+F1 = TripInfo(
     provider_ref="f1",
+    mode=TransportMode.FLIGHT,
+    number="SU1234",
     departure_code="LED",
     arrival_code="SVO",
     scheduled_departure=DEPART_F1,
@@ -84,8 +91,10 @@ F1 = FlightInfo(
     estimated_arrival=None,
     status=TripStatus.SCHEDULED,
 )
-F2 = FlightInfo(
+F2 = TripInfo(
     provider_ref="f2",
+    mode=TransportMode.FLIGHT,
+    number="SU1234",
     departure_code="LED",
     arrival_code="SVO",
     scheduled_departure=DEPART_F2,
@@ -93,8 +102,10 @@ F2 = FlightInfo(
     estimated_arrival=None,
     status=TripStatus.SCHEDULED,
 )
-FLATE = FlightInfo(
+FLATE = TripInfo(
     provider_ref="f-late",
+    mode=TransportMode.FLIGHT,
+    number="SU1234",
     departure_code="LED",
     arrival_code="SVO",
     scheduled_departure=DEPART_LATE,
@@ -104,10 +115,12 @@ FLATE = FlightInfo(
 )
 
 
-def flight(provider_ref: str, *, estimated_at: datetime) -> FlightInfo:
+def flight(provider_ref: str, *, estimated_at: datetime) -> TripInfo:
     """Свежая версия рейса f2: расписание то же, расчётное прибытие задержано."""
-    return FlightInfo(
+    return TripInfo(
         provider_ref=provider_ref,
+        mode=TransportMode.FLIGHT,
+        number="SU1234",
         departure_code="LED",
         arrival_code="SVO",
         scheduled_departure=DEPART_F2,
@@ -118,21 +131,25 @@ def flight(provider_ref: str, *, estimated_at: datetime) -> FlightInfo:
 
 
 class FakeProvider:
-    """Фейковый поставщик: `search` отдаёт заготовленный список как есть (окно уже
-    отфильтровано), `fetch` — «свежую» версию по ссылке. `fresh` — мутируемый словарь:
-    тест подменяет в нём рейс, чтобы имитировать задержку между поиском и опросом;
-    по ссылкам без подмены отдаётся исходная версия без изменений.
+    """Фейковый поставщик: `search` отдаёт заготовленное расписание по маршруту и номеру,
+    `refresh` — «свежую» версию по ссылке. `fresh` — мутируемый словарь: тест подменяет
+    в нём рейс, чтобы имитировать задержку между сохранением и опросом; по ссылкам без
+    подмены отдаётся исходная версия без изменений.
     """
 
-    def __init__(self, flights: list[FlightInfo]) -> None:
+    def __init__(self, flights: list[TripInfo]) -> None:
         self.flights = flights
-        self.fresh: dict[str, FlightInfo] = {item.provider_ref: item for item in flights}
+        self.fresh: dict[str, TripInfo] = {item.provider_ref: item for item in flights}
 
-    async def search(self, number: str, on_date: date) -> list[FlightInfo]:
-        return list(self.flights)
+    async def search(self, query: TripQuery) -> list[TripInfo]:
+        return [
+            item
+            for item in self.flights
+            if item.mode is query.mode and (query.number is None or item.number == query.number)
+        ]
 
-    async def fetch(self, provider_ref: str) -> FlightInfo | None:
-        return self.fresh.get(provider_ref)
+    async def refresh(self, ref: ProviderTripRef) -> TripInfo | None:
+        return self.fresh.get(ref.provider_ref)
 
 
 class RecordingBot:
@@ -147,18 +164,51 @@ class RecordingBot:
         return object()
 
 
-async def search_flights(
+async def search_provider(
     client: AsyncClient, event_id: str, *, expect: int = 200
 ) -> list[dict[str, Any]]:
+    """Поиск рейса у поставщика: только превью расписания, в группу ничего не пишется."""
     response = await call(
         client,
         "GET",
-        "/flights/search",
+        "/events/{event_id}/trips/search",
         ADMIN,
         expect=expect,
-        params={"event_id": event_id, "number": FLIGHT_NUMBER, "date": ON_DATE},
+        params={
+            "mode": "flight",
+            "departure_location_id": await airport_id(client, "LED"),
+            "arrival_location_id": await airport_id(client, "SVO"),
+            "date": ON_DATE,
+            "number": FLIGHT_NUMBER,
+        },
+        event_id=event_id,
     )
     result: list[dict[str, Any]] = response.json()
+    return result
+
+
+async def save_provider(
+    client: AsyncClient, event_id: str, preview: dict[str, Any]
+) -> dict[str, Any]:
+    """Сохраняет выбранный рейс из превью в группу; возвращает сохранённый `Trip`."""
+    response = await call(
+        client,
+        "POST",
+        "/events/{event_id}/trips/provider",
+        ADMIN,
+        expect=201,
+        json={
+            "mode": preview["mode"],
+            "provider_ref": preview["provider_ref"],
+            "number": preview["number"],
+            "departure_location_id": preview["departure_location"]["id"],
+            "arrival_location_id": preview["arrival_location"]["id"],
+            "scheduled_departure": preview["scheduled_departure"],
+            "scheduled_arrival": preview["scheduled_arrival"],
+        },
+        event_id=event_id,
+    )
+    result: dict[str, Any] = response.json()
     return result
 
 
@@ -176,17 +226,17 @@ async def board(client: AsyncClient, event_id: str) -> dict[str, Any]:
 async def test_mvp_full_scenario(
     api_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """MVP от начала до конца: поиск рейсов у поставщика, подбор и правки заявок, отметки,
-    уведомления через фейкового бота, опрос задержанного рейса с пересчётом, ручные составы,
-    ссылка такси и удаление группы по правилу хранения."""
+    """MVP от начала до конца: поиск рейсов у поставщика, сохранение выбранных в группу,
+    подбор и правки заявок, отметки, уведомления через фейкового бота, опрос задержанного
+    рейса с пересчётом, ручные составы, ссылка такси и удаление группы по правилу хранения."""
     c, s = api_client, db_session
 
     # Подготовка: ключ Яндекс Go в окружении (настройки кешируются — чистим до запросов)
-    # и фейковый поставщик рейсов вместо AeroAPI.
+    # и фейковый поставщик расписаний вместо Яндекс.Расписаний.
     monkeypatch.setenv("YANDEX_GO_TRACKING_ID", TRACKING_ID)
     get_settings.cache_clear()
     provider = FakeProvider([F1, F2])
-    monkeypatch.setattr(flights_service, "get_provider", lambda: provider)
+    monkeypatch.setattr(trips_provider, "get_provider", lambda: provider)
 
     # Шаг 1. Группа с координатами и приглашением; А, Б, В, Г вступают (телефон — боту).
     event_id, code = await create_event(c, "MVP", pickup_point=PICKUP)
@@ -194,21 +244,39 @@ async def test_mvp_full_scenario(
     for who in (ALICE, BORIS, VERA, GLEB):
         await join(c, s, who, code)
 
-    # Шаг 2. Поиск «SU 1234» у поставщика: оба рейса сохранены в группу (source=provider).
-    body = await search_flights(c, event_id)
-    assert [trip["number"] for trip in body] == ["SU1234", "SU1234"]
-    assert body[0]["departure_location"]["code"] == "LED"
-    assert body[0]["arrival_location"]["code"] == "SVO"
-    assert body[0]["source"] == "provider"
-    assert body[0]["status"] == "scheduled"
-    assert body[0]["estimated_arrival"] is None
-    f1_id, f2_id = body[0]["id"], body[1]["id"]
+    # Шаг 2. Поиск «SU 1234» у поставщика: расписание — только превью, в группе пусто.
+    preview = await search_provider(c, event_id)
+    assert [trip["number"] for trip in preview] == ["SU1234", "SU1234"]
+    assert preview[0]["departure_location"]["code"] == "LED"
+    assert preview[0]["arrival_location"]["code"] == "SVO"
+    assert preview[0]["source"] == "provider"
+    assert preview[0]["status"] == "scheduled"
+    assert preview[0]["estimated_arrival"] is None
+    empty = await call(c, "GET", "/events/{event_id}/trips", ADMIN, expect=200, event_id=event_id)
+    assert empty.json() == []
+
+    # Шаг 2. Сохранение выбранных рейсов: оба в группе, source=provider, без задержки.
+    saved1 = await save_provider(c, event_id, preview[0])
+    saved2 = await save_provider(c, event_id, preview[1])
+    f1_id, f2_id = saved1["id"], saved2["id"]
+    assert f1_id != f2_id
+    for saved in (saved1, saved2):
+        assert saved["number"] == "SU1234"
+        assert saved["departure_location"]["code"] == "LED"
+        assert saved["arrival_location"]["code"] == "SVO"
+        assert saved["source"] == "provider"
+        assert saved["status"] == "scheduled"
+        assert saved["estimated_arrival"] is None
     trips = await call(c, "GET", "/events/{event_id}/trips", ADMIN, expect=200, event_id=event_id)
     assert [trip["id"] for trip in trips.json()] == [f1_id, f2_id]
 
-    # Шаг 2. Повторный поиск: те же два рейса этого номера, без дублей.
-    again = await search_flights(c, event_id)
-    assert [trip["id"] for trip in again] == [f1_id, f2_id]
+    # Шаг 2. Повторный поиск и сохранение: те же два рейса этого номера, без дублей.
+    again = await search_provider(c, event_id)
+    assert [trip["provider_ref"] for trip in again] == ["f1", "f2"]
+    again_saved = [await save_provider(c, event_id, trip) for trip in again]
+    assert [trip["id"] for trip in again_saved] == [f1_id, f2_id]
+    trips = await call(c, "GET", "/events/{event_id}/trips", ADMIN, expect=200, event_id=event_id)
+    assert [trip["id"] for trip in trips.json()] == [f1_id, f2_id]
 
     # Шаг 3. А (f1, ждёт 15, багаж 1) и Б (f2, ждёт 0, багаж 1) собираются в пару;
     # В со спутником и 2 багажом не влезает (пассажиров 4 > 3, багаж 1 + 2 = 3 > 2).
@@ -241,11 +309,13 @@ async def test_mvp_full_scenario(
     assert [t["id"] for t in transfers] == [pair_id]
     assert member_names(transfers[0]) == ["Алиса", "Борис"]
 
-    # Шаг 5. Поставщик отдаёт и поздний рейс; поиск сохраняет его без дублей соседних.
+    # Шаг 5. Поставщик отдаёт и поздний рейс; поиск показывает третье превью, сохраняем его
+    # без дублей соседних.
     provider.flights.append(FLATE)
-    with_late = await search_flights(c, event_id)
+    with_late = await search_provider(c, event_id)
     assert len(with_late) == 3
-    flate_id = next(trip["id"] for trip in with_late if trip["id"] not in (f1_id, f2_id))
+    (late_preview,) = [trip for trip in with_late if trip["provider_ref"] == FLATE.provider_ref]
+    flate_id = (await save_provider(c, event_id, late_preview))["id"]
     trips = await call(c, "GET", "/events/{event_id}/trips", ADMIN, expect=200, event_id=event_id)
     assert {trip["id"] for trip in trips.json()} == {f1_id, f2_id, flate_id}
 
@@ -326,14 +396,23 @@ async def test_mvp_full_scenario(
     assert last_url.endswith(f"startapp=admin_{event_id}")
     assert bot.sent[0][2].endswith(f"startapp=event_{event_id}")  # участникам — мини-ап группы
 
-    # Шаг 8. Задержка рейса f2 у поставщика и пересчёт: опрос, история, задание, исключение.
+    # Шаг 8. Задержка рейса f2 у поставщика и пересчёт: опрос, история, задание, уведомление.
     # `updated_at` сдвигается назад, чтобы все три provider-рейса стали дью при `POLL_NOW`.
+    reset_poll_budget()
     await s.execute(
         update(Trip).where(Trip.event_id == event_pk).values(updated_at=POLL_UPDATED_AT)
     )
     await s.commit()
     provider.fresh["f2"] = flight("f2", estimated_at=DELAYED_F2)
     assert await poll_due_trips(factory, provider, now=POLL_NOW) == 3
+    f2_row = (
+        await s.execute(
+            select(Trip)
+            .where(Trip.id == uuid.UUID(f2_id))
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one()
+    assert (f2_row.estimated_arrival, f2_row.effective_arrival) == (DELAYED_F2, DELAYED_F2)
     history = await audit_rows(s, event_pk)
     (updated,) = [row for row in history if row.action == AuditAction.TRIP_UPDATED]
     assert (updated.reason, updated.trip_id, updated.actor_kind) == (
@@ -345,6 +424,14 @@ async def test_mvp_full_scenario(
     assert updated.details["effective_arrival_before"] == ARRIVE_F2.isoformat()
     assert updated.details["effective_arrival_after"] == DELAYED_F2.isoformat()
     assert await job_count(s) == 1
+    (enqueued,) = (
+        await s.scalars(
+            select(Notification)
+            .where(Notification.event_id == event_pk, Notification.kind == NotifyKind.TRIP_CHANGED)
+            .execution_options(populate_existing=True)
+        )
+    ).all()
+    assert (enqueued.trip_id, enqueued.status) == (uuid.UUID(f2_id), JobStatus.PENDING)
 
     assert await process_next(factory) == JobOutcome.DONE
     assert await process_next(factory) is None  # очередь пуста

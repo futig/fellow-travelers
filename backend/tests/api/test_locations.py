@@ -37,7 +37,7 @@ async def test_search_by_code(api_client: AsyncClient, user: User, q: str) -> No
 
 
 async def test_search_by_city_case_insensitive(api_client: AsyncClient, user: User) -> None:
-    response = await search(api_client, q="моск")
+    response = await search(api_client, q="моск", kind="airport")
 
     assert response.status_code == 200
     assert codes(response) == ["DME", "SVO", "VKO"]
@@ -132,6 +132,19 @@ async def test_kind_filter(api_client: AsyncClient, db_session: AsyncSession, us
 
     assert codes(await search(api_client, q="svo", kind="station")) == ["SVOS"]
     assert codes(await search(api_client, q="svo", kind="airport")) == ["SVO"]
+
+
+async def test_seeded_stations_are_searchable(api_client: AsyncClient, user: User) -> None:
+    response = await search(api_client, q="ладож", kind="station")
+
+    assert response.status_code == 200
+    assert codes(response) == ["SPB-LAD"]
+    assert response.json()[0]["kind"] == "station"
+    assert response.json()[0]["city"] == "Санкт-Петербург"
+    assert response.json()[0]["timezone"] == "Europe/Moscow"
+
+    airports = await search(api_client, q="ладож", kind="airport")
+    assert airports.json() == []
 
 
 @pytest.mark.parametrize(

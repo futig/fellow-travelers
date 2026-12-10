@@ -9,8 +9,9 @@ import {
 } from '../../api/hooks';
 import type { AdminParticipant, Application, Transfer } from '../../api/types';
 import { formatTime, plural } from '../../lib/datetime';
-import { formatBaggage, formatFlightNumber, formatName, formatWait } from '../../lib/format';
+import { formatBaggage, formatName, formatWait } from '../../lib/format';
 import { APPLICATION_STATUS_LABEL } from '../../lib/status';
+import { formatTripNumber } from '../../lib/trip';
 import { useBack, useReplace } from '../../lib/useBack';
 import { Button } from '../../ui/Button/Button';
 import { ConfirmScreen } from '../../ui/ConfirmScreen/ConfirmScreen';
@@ -46,7 +47,7 @@ function byArrival(a: Candidate, b: Candidate): number {
 function candidateCaption(app: Application): string {
   const arrival = formatTime(app.trip.effective_arrival, app.trip.arrival_location.timezone);
   return [
-    `${formatFlightNumber(app.trip.number)} · ${arrival}`,
+    `${formatTripNumber(app.trip.number, app.trip.mode)} · ${arrival}`,
     formatBaggage(app.baggage_count),
     app.max_wait_minutes > 0 ? `ждёт ${formatWait(app.max_wait_minutes)}` : 'не ждёт',
   ].join(' · ');
@@ -217,7 +218,7 @@ export function TransferEditor() {
           <p className={`${styles.caption} ${overCapacity ? styles.error : ''}`}>
             {overCapacity
               ? 'Не помещается в машину: уберите заявки или разместите их в другом трансфере'
-              : 'Правила ожидания и аэропорт проверим при сохранении'}
+              : 'Правила ожидания и точку прибытия проверим при сохранении'}
           </p>
           <p className={styles.caption}>Ручной состав не дополняется автоподбором</p>
         </section>
@@ -232,7 +233,7 @@ export function TransferEditor() {
                   <li key={m.application_id} className={styles.member}>
                     {formatName(m.contact.first_name, m.contact.last_name)}
                     <span className={styles.caption}>
-                      {formatFlightNumber(m.trip_number)} · уехал
+                      {formatTripNumber(m.trip_number, m.trip_mode)} · уехал
                     </span>
                   </li>
                 ))}

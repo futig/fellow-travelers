@@ -21,6 +21,14 @@ def secret_files(payload: dict[str, str]) -> dict[str, tuple[str, int, int]]:
             or any(char in value for char in "\r\n\0")
         ):
             raise ValueError(f"Invalid {name}")
+    # ключ Яндекс.Расписаний необязателен: пустое значение выключает поиск и опрос рейсов
+    yandex_key = payload.get("YANDEX_RASP_API_KEY", "")
+    if (
+        not isinstance(yandex_key, str)
+        or yandex_key != yandex_key.strip()
+        or any(char in yandex_key for char in "\r\n\0")
+    ):
+        raise ValueError("Invalid YANDEX_RASP_API_KEY")
     password = payload["POSTGRES_PASSWORD"]
     if not re.fullmatch(r"[A-Za-z0-9]+", password) or not payload["BOT_TOKEN"]:
         raise ValueError(
@@ -30,6 +38,7 @@ def secret_files(payload: dict[str, str]) -> dict[str, tuple[str, int, int]]:
     files = {
         "api/database_url": (database_url, 1000, 0o400),
         "api/bot_token": (payload["BOT_TOKEN"], 1000, 0o400),
+        "api/yandex_rasp_api_key": (yandex_key, 1000, 0o400),
         "bot/database_url": (database_url, 1000, 0o400),
         "bot/bot_token": (payload["BOT_TOKEN"], 1000, 0o400),
         "bot/telegram_relay_secret": (payload["TELEGRAM_RELAY_SECRET"], 1000, 0o400),

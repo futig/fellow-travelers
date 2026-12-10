@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { useMarkAdminApplicationDeparted } from '../../api/hooks';
 import type { AdminParticipant } from '../../api/types';
 import { formatTime } from '../../lib/datetime';
-import { formatBaggage, formatFlightNumber, formatName, formatWait } from '../../lib/format';
-import { APPLICATION_STATUS_LABEL, TRIP_STATUS_LABEL } from '../../lib/status';
+import { formatBaggage, formatName, formatWait } from '../../lib/format';
+import { APPLICATION_STATUS_LABEL } from '../../lib/status';
+import { formatTripNumber, tripStatusLabel } from '../../lib/trip';
 import { Avatar } from '../../ui/Avatar/Avatar';
 import { ContactLinks, contactsLine } from '../../ui/FellowList/ContactLinks';
 import { Icon } from '../../ui/Icon/Icon';
@@ -55,12 +56,12 @@ export function ParticipantCard({ eventId, participant, transferNumber, onOpenTr
       {app ? (
         <div className={styles.participantBody}>
           <p className={styles.line}>
-            {formatFlightNumber(app.trip.number)} · прилёт{' '}
+            {formatTripNumber(app.trip.number, app.trip.mode)} · прибытие{' '}
             {formatTime(app.trip.effective_arrival, app.trip.arrival_location.timezone)}
           </p>
           <p className={styles.caption}>
             {app.trip.departure_location.city} → {app.trip.arrival_location.city} ·{' '}
-            {TRIP_STATUS_LABEL[app.trip.status]}
+            {tripStatusLabel(app.trip.status, app.trip.mode)}
           </p>
           <p className={styles.caption}>
             Багаж: {formatBaggage(app.baggage_count)} ·{' '}

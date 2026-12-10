@@ -39,6 +39,7 @@ backend/
   migrations/
   tests/  unit/ (matching, auth)  api/ (по эндпоинтам)
   data/airports.csv         # справочник аэропортов (IATA, город, страна, IANA tz) для сидов
+  data/stations.csv         # справочник вокзалов (внутренний код, город, IANA tz) для сидов
 ```
 
 ## Модель данных (pre-MVP)
@@ -49,7 +50,7 @@ backend/
 | `events` | title, starts_on, ends_on, admin_id → users, meeting_point/pickup_point/destination (JSONB: address, lat, lon), meeting_instruction, chat_url, join_open, invite_code (unique) | ends_on ≥ starts_on |
 | `memberships` | event_id, user_id, joined_at | unique(event_id, user_id); админ сюда попадает, только если вступил как участник |
 | `locations` | kind (airport/station), code, name, city, country, timezone | unique(kind, code) |
-| `trips` | event_id, mode, number, departure_location_id, arrival_location_id, scheduled_departure, scheduled_arrival, estimated_arrival, status, source, provider_ref, updated_at | рейс принадлежит группе (ручной список, CAP-05) |
+| `trips` | event_id, mode (flight/train), number, departure_location_id, arrival_location_id, scheduled_departure, scheduled_arrival, estimated_arrival, status, source, provider_ref, updated_at | рейс принадлежит группе (ручной список, CAP-05) |
 | `applications` | event_id, user_id, trip_id, with_companion, baggage_count, max_wait_minutes, status, at_meeting_point, departed_at, transfer_id | unique(event_id, user_id); baggage 0..2 |
 | `transfers` | event_id, status, created_at, created_by (auto/admin) | |
 
@@ -103,7 +104,7 @@ backend/
 Первый проход воркера после обновления дополняет пары, собранные по старым правилам, и разбивает те, что стали
 несовместимы после прежних правок рейсов.
 
-Сейчас вид заданий один — `reconcile_trip`. Опрос рейсов M-01 станет вторым циклом воркера.
+Сейчас вид заданий один — `reconcile_trip`. Опрос рейсов — отдельный цикл воркера (см. ниже).
 
 ## Аудит и наблюдаемость
 
@@ -121,6 +122,8 @@ backend/
 | B-01 … B-12 (pre-MVP) | Готово, закоммичено |
 | Правки по ревью | Готово (`docs/spec-review-fixes.md`, история в git) |
 | MVP (M-01 … M-06) | Готово в рабочем дереве, **коммитов нет** — план и ТЗ: `docs/superpowers/plans/2026-12-04-mvp-backend.md` |
+| Поезда (ручные рейсы + вокзалы) | Реализовано 2026-12-10, план: `docs/superpowers/plans/2026-12-10-trains.md` |
+| Яндекс.Расписания (самолёты и поезда) | Реализовано 2026-12-10, план: `docs/superpowers/plans/2026-12-10-yandex-rasp.md` |
 
 Запуск тестов: `docker compose up -d db` в `backend/`, затем `.venv/Scripts/pytest -q -W error`.
 
@@ -175,7 +178,7 @@ B-01 ─┬─ B-02 ─┬─ B-05 ─┐
 
 ## MVP (сделано 2026-12-04, до коммита)
 
-- **M-01 Поставщик рейсов**: `app/flights/` — протокол `FlightProvider` + адаптер FlightAware AeroAPI v4
+- **M-01 Поставщик рейсов** (2026-12-10 заменён Яндекс.Расписаниями, см. ниже): `app/flights/` — протокол `FlightProvider` + адаптер FlightAware AeroAPI v4
   (HTTP на aiohttp — транзитивная зависимость aiogram, pyproject не расширяли); `GET /flights/search`
   сохраняет найденное в группу (503 `FLIGHT_PROVIDER_UNAVAILABLE` без токена и при сбое); воркер
   опрашивает provider-рейсы (`poll_after`: ≥24 ч — раз в час, ≥6 ч — раз в полчаса, <6 ч — раз в
@@ -207,6 +210,43 @@ B-01 ─┬─ B-02 ─┬─ B-05 ─┐
   цикл воркера раз в час; каскад уводит заявки, трансферы, рейсы, историю, задания и уведомления,
   профили и телефоны пользователей сохраняются.
 
+## Поезда (2026-12-10)
+
+- `TransportMode.TRAIN`; миграция 0007 расширяет CHECK `ck_trips_transport_mode`.
+- Номер поезда: 3–4 цифры и необязательная буква (`001А`, `724`, `7001`); нормализация — верхний
+  регистр, без пробелов, латинские буквы-двойники → кириллица. У самолёта формат прежний.
+- `POST /events/{id}/trips` принимает `mode=train`; обе точки должны быть `station`. Для `flight` —
+  только `airport`. `mode` существующего рейса не меняется.
+- Сиды читают `data/airports.csv` и `data/stations.csv`; `make seed` и деплой вызывают тот же модуль,
+  поэтому вокзалы появляются без отдельной команды.
+- `GET /locations?kind=station` отдаёт вокзалы. Поиск поездов по номерам ручных рейсов идёт по
+  уже добавленным рейсам группы; с 2026-12-10 оба режима также ищутся у Яндекс.Расписаний
+  (см. раздел ниже).
+- Подбор и трансферы не менялись: `effective_arrival` и `arrival_location_id`.
+
+## Яндекс.Расписания (2026-12-10)
+
+Единственный внешний поставщик рейсов — API Яндекс.Расписаний: и самолёты, и поезда. AeroAPI удалён.
+Поставщик отдаёт только расписание, без фактических задержек, отмен и расчётного времени прибытия.
+
+- `app/providers/` — протокол `TripProvider` и адаптер `YandexRaspProvider`; `GET /search/` по
+  маршруту и дате, `Authorization: <key>`. `app/flights/` и AeroAPI удалены.
+- `GET /events/{id}/trips/search` — превью рейсов по маршруту, дате и виду транспорта; номер
+  необязателен. Результаты не сохраняются.
+- `POST /events/{id}/trips/provider` — сохранить выбранный рейс по данным preview: без
+  повторного запроса к поставщику, upsert по `(event, mode, number, scheduled_departure)`.
+  Повторное сохранение не создаёт дубль; следующий опрос уточнит расписание.
+- `locations.provider_code` (миграция 0008): у вокзалов — `s`-код Яндекса из `stations.csv`,
+  у аэропортов не заполняется (IATA-код и `system=iata`).
+- Воркер опрашивает рейсы с `provider_ref` (включая ручные правки provider-рейсов: следующий
+  опрос снова делает их данными поставщика) по прежним интервалам `poll_after`, бюджет
+  `YANDEX_RASP_POLL_BUDGET` (по умолчанию 400 запросов/сутки UTC, ближайшие вылеты первыми).
+  Изменения пишут историю `provider_update`, ставят пересчёт и уведомление `trip_changed`;
+  «без изменений» двигает только `updated_at`. Старые AeroAPI-рейсы миграция переводит в ручные.
+- Статусы `scheduled`/`departed`/`landed` в опросе выводятся из планового времени; `delayed` и
+  `cancelled` Яндекс не сообщает. Без ключа поиск отвечает `503 TRIP_PROVIDER_UNAVAILABLE`,
+  ручные рейсы работают, воркер рейсы не опрашивает.
+
 ## Допущения, которые надо подтвердить
 
 Вопросы из «Требует уточнения», без ответа на которые мы выбрали вариант сами:
@@ -232,11 +272,17 @@ B-01 ─┬─ B-02 ─┬─ B-05 ─┐
 | Удаление данных | Через 7 дней после последнего отъезда; без отъездов — после `ends_on`; группа целиком, профили живы | `services/retention` |
 | Ссылка Яндекс Go | Нужны координаты обеих точек и `YANDEX_GO_TRACKING_ID` | `services/taxi` |
 | Дата в поиске рейса | Дата вылета, окно запроса ±1 сутки (UTC); неизвестный сидам аэропорт — рейс пропускается | `flights/aeroapi` |
+| Вид транспорта у рейса | Не меняется через PATCH: удалить и создать заново (удаление недоступно, если на рейс есть заявки) | `TripUpdate`, `services/trips` |
+| Номер поезда | 3–4 цифры + необязательная буква; `001a` → `001А`, `724` остаётся `724` | `schemas/trip`, `services/trips` |
 | Поставщик и ручные рейсы | Поиск/опрос может обновить и `source=manual` запись, `source` становится `provider` (разрешено CAP-05) | `services/flights` |
 | Варианты ожидания 0/15/30 | Контракт принимает 0–1440 минут; выбор предложенных значений — на фронте, вопрос «Оставляем 0/15/30?» открыт | `ApplicationInput`, миграция 0002 |
 | Обязательность точки посадки | `pickup_point` опционален: без него посадка в месте сбора (решение контракта «None = посадка в месте сбора») | `schemas/event.py` |
 | Уведомление при перезаписи рейса поиском | Поиск, обновивший существующий рейс (в т.ч. ручной), ставит пересчёт, но без записи в историю и без уведомления — результат виден запросившему; опрос и PATCH админа уведомляют | `services/flights` |
 | Последнее отправление группы | Учитывается любой отъезд (`max departed_at`), включая самостоятельно едущих; отменённые без отметки отъезда — нет | `services/retention` |
+| Поиск у Яндекса | Только по маршруту и дате; номер — необязательный фильтр. Выбранный рейс сохраняется отдельным запросом | `api/v1/trips`, `services/trips_provider` |
+| Статусы Яндекса | Отдаёт только расписание: `scheduled`/`departed`/`landed` выводятся из планового времени, отмен и задержек нет | `services/trips_provider` |
+| Лимит Яндекса | Бесплатный лимит ~480 запросов/сутки; воркер тратит не больше `YANDEX_RASP_POLL_BUDGET`, ближайшие вылеты первыми, поиск пользователей идёт вне бюджета | `services/trips_provider`, `config` |
+| Старые AeroAPI-рейсы | Миграция 0008 переводит их в `source=manual` и очищает `provider_ref`; данные рейсов сохраняются | миграция 0008 |
 
 ## Вопросы к заказчику, выявленные при реализации
 

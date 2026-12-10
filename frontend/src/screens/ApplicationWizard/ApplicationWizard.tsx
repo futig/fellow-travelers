@@ -13,14 +13,14 @@ import { ProfileForm } from '../Profile/Profile';
 import styles from './ApplicationWizard.module.css';
 import { BaggageCountStep, BaggageStep, CompanionStep, WaitStep } from './ChoiceSteps';
 import { applyCompanionChoice, draftFromApplication, draftToInput, type Draft } from './draft';
-import { FlightStep, type FlightView, type NumberQuery } from './FlightStep';
+import { TripStep, type ProviderQuery, type TripView } from './TripStep';
 import { ReviewStep, type ReviewSection, type SubmitError } from './ReviewStep';
 import { WizardHeader } from './WizardHeader';
 
 /** Экран мастера. Шаги — внутреннее состояние, а не записи истории роутера. */
 type View =
   | { name: 'profile' }
-  | FlightView
+  | TripView
   | { name: 'companion' }
   | { name: 'baggage' }
   | { name: 'baggageCount' }
@@ -31,7 +31,7 @@ interface WizardState {
   /** Пройденные экраны; «Назад» снимает верхний, с последнего — выход из мастера. */
   stack: View[];
   draft: Draft;
-  query: NumberQuery;
+  query: ProviderQuery;
   /** Сообщение на текущем экране (PHONE_REQUIRED, недоступный рейс). */
   notice: string | null;
 }
@@ -62,7 +62,7 @@ function initialState(
   return {
     stack: [reviewReady ? { name: 'review' } : { name: 'profile' }],
     draft,
-    query: { number: '', date: '' },
+    query: { mode: 'flight', departure: null, arrival: null, date: '', number: '' },
     notice: null,
   };
 }
@@ -188,10 +188,10 @@ export function ApplicationWizard() {
 
     case 'cities':
     case 'city':
-    case 'number':
     case 'search':
+    case 'results':
       return (
-        <FlightStep
+        <TripStep
           eventId={eventId}
           view={view}
           query={query}
@@ -204,15 +204,19 @@ export function ApplicationWizard() {
       );
 
     case 'companion':
+      if (!draft.trip) return null;
       return (
         <CompanionStep
+          mode={draft.trip.mode}
           onChoose={(choice) => proceed(applyCompanionChoice(draft, choice), { name: 'baggage' })}
         />
       );
 
     case 'baggage':
+      if (!draft.trip) return null;
       return (
         <BaggageStep
+          mode={draft.trip.mode}
           onHandLuggage={() => proceed({ ...draft, baggageCount: 0 }, { name: 'wait' })}
           onWithBaggage={() => open({ name: 'baggageCount' })}
         />
@@ -233,9 +237,11 @@ export function ApplicationWizard() {
       );
 
     case 'wait':
+      if (!draft.trip) return null;
       return (
         <WaitStep
           value={draft.maxWait}
+          mode={draft.trip.mode}
           onChoose={(minutes) => proceed({ ...draft, maxWait: minutes }, { name: 'review' })}
         />
       );

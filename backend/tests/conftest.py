@@ -9,6 +9,10 @@ os.environ["DATABASE_URL"] = os.environ.get(
 )
 os.environ["BOT_TOKEN"] = BOT_TOKEN
 os.environ["BOT_USERNAME"] = "test_bot"
+# Тесты не должны зависеть от локального backend/.env: реальный ключ Яндекса включал бы
+# сетевой опрос в тестах воркера, а dev-значение initData ломало бы тест срока.
+os.environ["YANDEX_RASP_API_KEY"] = ""
+os.environ["INIT_DATA_MAX_AGE_SECONDS"] = "86400"
 
 import pytest
 from fastapi import FastAPI

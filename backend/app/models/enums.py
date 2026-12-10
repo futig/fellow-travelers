@@ -8,6 +8,7 @@ class LocationKind(StrEnum):
 
 class TransportMode(StrEnum):
     FLIGHT = "flight"
+    TRAIN = "train"
 
 
 class TripStatus(StrEnum):
