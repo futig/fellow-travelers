@@ -59,7 +59,7 @@ def test_worker_has_healthcheck_and_no_published_ports(path: Path) -> None:
     # порт метрик читают из сети compose: наружу воркер ничего не публикует
     assert "ports" not in worker
     assert worker["healthcheck"] == {
-        "test": ["CMD", "python", "-m", "app.worker.healthcheck"],
+        "test": ["CMD", "python", "-m", "app.worker_healthcheck"],
         "interval": "30s",
         "timeout": "5s",
         "retries": 3,

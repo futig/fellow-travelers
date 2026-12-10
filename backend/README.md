@@ -110,7 +110,7 @@ UPDATE background_jobs SET status = 'pending', attempts = 0, run_after = now() W
 `ft_transfer_*`) там есть `ft_worker_jobs_total`, `ft_worker_job_duration_seconds`, `ft_worker_queue_depth`
 (по статусам `pending` и `failed`), `ft_worker_oldest_job_age_seconds` и `ft_worker_last_poll_timestamp_seconds`.
 Счётчики растут только после commit: откатившийся пересчёт их не меняет. Healthcheck сервиса
-(`python -m app.worker.healthcheck`) успешен, если последний опрос очереди был не больше 60 секунд назад.
+(`python -m app.worker_healthcheck`) успешен, если последний опрос очереди был не больше 60 секунд назад.
 
 Остановка по SIGTERM или Ctrl+C: текущее задание доводится до конца, затем процесс выходит. Несколько
 экземпляров воркера безопасны: задания делятся через `FOR UPDATE SKIP LOCKED`, а изменения одной группы
