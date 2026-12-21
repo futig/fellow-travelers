@@ -1,6 +1,6 @@
-import { screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/errors';
 import { EVENT_ID, makeEvent } from '../../test/events';
 import { renderRoute } from '../../test/render';
@@ -34,6 +34,12 @@ describe('CreateEvent', () => {
     createEvent.mockReset();
   });
 
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it('шапка и проверка обязательных полей до отправки', async () => {
     renderCreate();
     expect(screen.getByRole('button', { name: 'Мои группы' })).toBeInTheDocument();
@@ -64,6 +70,84 @@ describe('CreateEvent', () => {
     });
     expect(await screen.findByTestId('location')).toHaveTextContent(`/events/${EVENT_ID}/admin`);
     expect(router.state.historyAction).toBe('REPLACE');
+  });
+
+  it('подтверждение точки с адресом геокодера обновляет адрес и отправляет координаты', async () => {
+    vi.stubEnv('VITE_YANDEX_MAPS_API_KEY', 'test');
+    // jsdom не во всех версиях поддерживает модальные окна.
+    HTMLDialogElement.prototype.showModal ??= function () {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function () {
+      this.open = false;
+    };
+    const sdk = new Blob(['/* SDK */'], { type: 'application/javascript' });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/event-map-sdk') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'Content-Type': 'application/javascript' }),
+          blob: async () => sdk,
+        } as Response;
+      }
+      if (url.startsWith('/event-map-geocode')) {
+        const query = new URL(url, 'https://example.test').searchParams.get('geocode') ?? '';
+        if (/^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(query)) {
+          return new Response(
+            JSON.stringify({
+              response: {
+                GeoObjectCollection: {
+                  featureMember: [
+                    {
+                      GeoObject: {
+                        metaDataProperty: {
+                          GeocoderMetaData: { text: 'Москва, Тверская улица, 1' },
+                        },
+                        Point: { pos: query.replace(',', ' ') },
+                      },
+                    },
+                  ],
+                },
+              },
+            }),
+            { headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    createEvent.mockResolvedValue(makeEvent());
+    renderCreate();
+    const user = await fillRequired();
+
+    await user.click(screen.getByRole('button', { name: 'Указать на карте' }));
+    const frame = screen.getByTitle('Яндекс Карты') as HTMLIFrameElement;
+    await act(async () => {
+      fireEvent.load(frame);
+    });
+    function send(data: unknown) {
+      fireEvent(
+        window,
+        new MessageEvent('message', { source: frame.contentWindow, origin: 'null', data }),
+      );
+    }
+    send({ type: 'map-ready' });
+    send({ type: 'map-select', lat: 55.82, lon: 37.64 });
+    expect(await screen.findByText('Москва, Тверская улица, 1')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Подтвердить' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Адрес')).toHaveValue('Москва, Тверская улица, 1');
+
+    await user.click(submit());
+    expect(createEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        destination: { address: 'Москва, Тверская улица, 1', lat: 55.82, lon: 37.64 },
+      }),
+    );
   });
 
   it('«Мои группы» в шапке возвращает на предыдущую страницу', async () => {

@@ -16,7 +16,10 @@ const eventMap: Plugin = {
         res.setHeader('Content-Security-Policy', csp);
         res.setHeader('Referrer-Policy', 'origin');
       }
-      if (req.url !== '/event-map-sdk') return next();
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const isSdk = req.url === '/event-map-sdk';
+      const isGeocode = url.pathname === '/event-map-geocode';
+      if (!isSdk && !isGeocode) return next();
       const key = server.config.env.VITE_YANDEX_MAPS_API_KEY?.trim();
       const referer = req.headers.referer;
       const scheme = server.config.server.https ? 'https' : 'http';
@@ -31,15 +34,28 @@ const eventMap: Plugin = {
         return;
       }
       res.setHeader('Cache-Control', 'no-store');
+      const geocode = isGeocode ? (url.searchParams.get('geocode')?.trim() ?? '') : null;
+      if (geocode === '') {
+        res.writeHead(400).end();
+        return;
+      }
+      const upstream =
+        geocode === null
+          ? 'https://api-maps.yandex.ru/v3/?' + new URLSearchParams({ apikey: key, lang: 'ru_RU' })
+          : 'https://geocode-maps.yandex.ru/v1/?' +
+            new URLSearchParams({
+              apikey: key,
+              geocode,
+              lang: 'ru_RU',
+              format: 'json',
+              results: '1',
+            });
       try {
-        const response = await fetch(
-          'https://api-maps.yandex.ru/v3/?' + new URLSearchParams({ apikey: key, lang: 'ru_RU' }),
-          {
-            headers: { Referer: referer },
-            redirect: 'error',
-            signal: AbortSignal.timeout(10000),
-          },
-        );
+        const response = await fetch(upstream, {
+          headers: { Referer: referer },
+          redirect: 'error',
+          signal: AbortSignal.timeout(10000),
+        });
         const body = Buffer.from(await response.arrayBuffer());
         res.setHeader('Content-Type', response.headers.get('content-type') ?? 'text/plain');
         res.writeHead(response.status).end(body);

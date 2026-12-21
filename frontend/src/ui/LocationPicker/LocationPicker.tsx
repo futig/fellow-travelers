@@ -1,17 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { coordinates, type Coordinates } from '../../lib/coordinates';
+import { geocodeAddress, reverseGeocode } from '../../lib/geocode';
 import { openExternal } from '../../lib/links';
 import { yandexMapsUrl } from '../../lib/maps';
 import { Button, ButtonGroup } from '../Button/Button';
 import styles from './LocationPicker.module.css';
 
+export type LocationPickerPoint = Coordinates & { address?: string };
+
 interface Props {
   address: string;
   initial: Coordinates | null;
-  onConfirm: (point: Coordinates) => void;
+  onConfirm: (point: LocationPickerPoint) => void;
   onCancel: () => void;
 }
+
+type AddressResolution =
+  | { kind: 'idle' }
+  | { kind: 'loading' }
+  | { kind: 'resolved'; address: string }
+  | { kind: 'error' };
+
+const REVERSE_TIMEOUT_MS = 10000;
 
 async function loadMapSdk(signal: AbortSignal): Promise<Blob> {
   const request = () =>
@@ -36,9 +47,13 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
   const dialog = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const startPoint = useRef(initial);
+  const initialAddress = useRef(address);
+  const reverseController = useRef<AbortController | null>(null);
+  const reverseTimeout = useRef<number | null>(null);
   const [selected, setSelected] = useState(initial);
   const [status, setStatus] = useState(enabled ? 'loading' : 'unavailable');
   const [loaded, setLoaded] = useState(false);
+  const [resolution, setResolution] = useState<AddressResolution>({ kind: 'idle' });
 
   useEffect(() => {
     const element = dialog.current!;
@@ -53,6 +68,36 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
       controller.abort();
       setStatus('unavailable');
     }, 15000);
+    function selectPoint(point: Coordinates) {
+      setSelected(point);
+      if (reverseTimeout.current !== null) {
+        window.clearTimeout(reverseTimeout.current);
+        reverseTimeout.current = null;
+      }
+      reverseController.current?.abort();
+      const reverse = new AbortController();
+      reverseController.current = reverse;
+      setResolution({ kind: 'loading' });
+      const reverseTimer = window.setTimeout(() => {
+        if (reverseController.current !== reverse) return;
+        reverseController.current = null;
+        reverseTimeout.current = null;
+        reverse.abort();
+        setResolution({ kind: 'error' });
+      }, REVERSE_TIMEOUT_MS);
+      reverseTimeout.current = reverseTimer;
+      reverseGeocode(point, reverse.signal)
+        .catch(() => null)
+        .then((result) => {
+          if (reverseController.current !== reverse) return;
+          reverseController.current = null;
+          window.clearTimeout(reverseTimer);
+          reverseTimeout.current = null;
+          setResolution(
+            result?.address ? { kind: 'resolved', address: result.address } : { kind: 'error' },
+          );
+        });
+    }
     function receive(event: MessageEvent) {
       const source = frame.current?.contentWindow;
       if (!source || event.source !== source || event.origin !== 'null') return;
@@ -64,18 +109,24 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
         setStatus('unavailable');
       } else if (event.data?.type === 'map-select') {
         const point = coordinates(event.data);
-        if (point) setSelected(point);
+        if (point) selectPoint(point);
       }
     }
     window.addEventListener('message', receive);
     if (loaded) {
       // В sandbox Chromium не отправляет Referer. Запрашиваем SDK без cookie и данных Telegram.
       const source = frame.current?.contentWindow;
-      loadMapSdk(controller.signal)
-        .then((sdk) => {
+      const geocoded = startPoint.current
+        ? Promise.resolve(null)
+        : geocodeAddress(initialAddress.current, controller.signal).catch(() => null);
+      Promise.all([loadMapSdk(controller.signal), geocoded])
+        .then(([sdk, geocodedResult]) => {
           // У sandbox нет адресуемого origin. Передаём данные только текущему iframe.
           if (!controller.signal.aborted && source && source === frame.current?.contentWindow) {
-            source.postMessage({ type: 'init-map', sdk, initial: startPoint.current }, '*');
+            const found = startPoint.current ? null : (geocodedResult?.coordinates ?? null);
+            const start = startPoint.current ?? found;
+            if (found) setSelected(found);
+            source.postMessage({ type: 'init-map', sdk, initial: start }, '*');
           }
         })
         .catch(() => {
@@ -86,8 +137,16 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
       controller.abort();
       window.clearTimeout(timeout);
       window.removeEventListener('message', receive);
+      reverseController.current?.abort();
+      reverseController.current = null;
+      if (reverseTimeout.current !== null) {
+        window.clearTimeout(reverseTimeout.current);
+        reverseTimeout.current = null;
+      }
     };
   }, [enabled, loaded]);
+
+  const displayAddress = resolution.kind === 'resolved' ? resolution.address : address;
 
   return createPortal(
     <dialog
@@ -100,7 +159,7 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
       }}
     >
       <h2>Укажите точку на карте</h2>
-      <p className={styles.address}>{address}</p>
+      <p className={styles.address}>{displayAddress}</p>
       {status === 'unavailable' ? (
         <>
           <p role="alert">
@@ -116,9 +175,13 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
           <p role="status">
             {status === 'loading'
               ? 'Загрузка карты…'
-              : selected
-                ? 'Точка указана'
-                : 'Нажмите на место проведения мероприятия'}
+              : resolution.kind === 'loading'
+                ? 'Уточняем адрес…'
+                : resolution.kind === 'error'
+                  ? 'Не удалось определить адрес. Сохранится введённый адрес.'
+                  : selected
+                    ? 'Точка указана'
+                    : 'Нажмите на место проведения мероприятия'}
           </p>
           <iframe
             ref={frame}
@@ -137,8 +200,15 @@ export function LocationPicker({ address, initial, onConfirm, onCancel }: Props)
         </Button>
         {status !== 'unavailable' && (
           <Button
-            disabled={!selected || status !== 'ready'}
-            onClick={() => selected && onConfirm(selected)}
+            disabled={!selected || status !== 'ready' || resolution.kind === 'loading'}
+            onClick={() => {
+              if (!selected) return;
+              onConfirm(
+                resolution.kind === 'resolved'
+                  ? { ...selected, address: resolution.address }
+                  : selected,
+              );
+            }}
           >
             Подтвердить
           </Button>

@@ -157,7 +157,9 @@ export function EventForm({ initial, submitLabel, onSubmit, pending = false, err
               initial={values.destination_coords}
               onCancel={closePicker}
               onConfirm={(point) => {
-                set('destination_coords', point);
+                const pickedAddress = point.address?.trim().slice(0, ADDRESS_MAX);
+                if (pickedAddress) set('destination_address', pickedAddress);
+                set('destination_coords', { lat: point.lat, lon: point.lon });
                 closePicker();
               }}
             />

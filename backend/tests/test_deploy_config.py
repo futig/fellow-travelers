@@ -297,7 +297,35 @@ def test_nginx_proxies_only_api_and_maps_loader() -> None:
     assert _proxy_locations(NGINX_CONF.read_text()) == {
         "/api/": ["proxy_pass $api"],
         "/event-map-sdk": ["proxy_pass https://api-maps.yandex.ru/v3/?apikey=$maps_key&lang=ru_RU"],
+        "/event-map-geocode": [
+            "proxy_pass https://geocode-maps.yandex.ru/v1/"
+            "?apikey=$maps_key&lang=ru_RU&format=json&results=1&geocode=$arg_geocode"
+        ],
     }
+
+
+@pytest.mark.parametrize(
+    ("location", "marker"),
+    [
+        ("/event-map-sdk", "location = /event-map-sdk {"),
+        ("/event-map-geocode", "location = /event-map-geocode {"),
+    ],
+    ids=["sdk", "geocode"],
+)
+def test_maps_proxies_are_scoped_to_the_app_without_forwarding_credentials(
+    location: str, marker: str
+) -> None:
+    config = NGINX_CONF.read_text()
+    assert marker in config, location
+    block = config.split(marker, 1)[1].split("\n    }", 1)[0]
+    assert 'if ($http_referer != "$forwarded_proto://$http_host/")' in block
+    assert "proxy_pass_request_headers off;" in block
+    assert "proxy_pass_request_body off;" in block
+    assert "proxy_ssl_verify on;" in block
+    assert "proxy_cache off;" in block
+    assert 'add_header Cache-Control "no-store" always;' in block
+    assert "proxy_hide_header Set-Cookie;" in block
+    assert re.findall(r"proxy_set_header (\S+)", block) == ["Content-Length", "Referer"]
 
 
 def test_maps_loader_is_scoped_to_the_app_without_forwarding_credentials() -> None:
