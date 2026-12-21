@@ -103,7 +103,7 @@ paths:
       description: |
         Все поля необязательны. Правка любых полей без пересчёта трансферов.
         Итоговая пара дат (с учётом текущих значений): ends_on < starts_on → 422 VALIDATION_ERROR, details.fields.ends_on.
-        Изменение точек не пересчитывает собранные трансферы: составы остаются, участники получают
+        Когда меняется адрес, метка или инструкция, участники получают
         уведомление в боте. `join_open=false` закрывает вступление.
       x-stage: pre-mvp
       requestBody:
@@ -435,7 +435,7 @@ paths:
     post:
       operationId: goSolo
       tags: [applications]
-      summary: «Еду самостоятельно» — выйти из подбора и трансфера, точки поездки остаются видны
+      summary: «Еду самостоятельно» — выйти из подбора и трансфера, адрес мероприятия остаётся виден
       x-stage: pre-mvp
       responses:
         '200':
@@ -856,12 +856,12 @@ components:
 
     Point:
       type: object
-      description: Точка, заданная админом
+      description: Адрес мероприятия. Координаты метки передаются парой или обе отсутствуют.
       required: [address]
       properties:
         address: { type: string, minLength: 1, maxLength: 500 }
-        lat: { type: [number, 'null'], description: 'MVP: для ссылки на карту и Яндекс Go' }
-        lon: { type: [number, 'null'] }
+        lat: { type: [number, 'null'], minimum: -90, maximum: 90 }
+        lon: { type: [number, 'null'], minimum: -180, maximum: 180 }
 
     # ------------------------------------------------------------ профиль
     Contact:
@@ -888,18 +888,12 @@ components:
     # ------------------------------------------------------------ группы
     EventCreate:
       type: object
-      required: [title, starts_on, ends_on, meeting_point, destination, meeting_instruction]
+      required: [title, starts_on, ends_on, destination, meeting_instruction]
       properties:
         title: { type: string, minLength: 1, maxLength: 200 }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date, description: '>= starts_on' }
-        meeting_point: { $ref: '#/components/schemas/Point' }
-        pickup_point:
-          description: Точка посадки в такси; null — совпадает с местом сбора
-          oneOf:
-            - $ref: '#/components/schemas/Point'
-            - type: 'null'
-        destination: { $ref: '#/components/schemas/Point' }
+        destination: { $ref: '#/components/schemas/Point', description: 'Адрес мероприятия с необязательной меткой' }
         meeting_instruction:
           type: string
           maxLength: 2000
@@ -929,12 +923,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date, description: '>= starts_on (с учётом текущего значения, если передано одно поле)' }
-        meeting_point: { $ref: '#/components/schemas/Point' }
-        pickup_point:
-          oneOf:
-            - $ref: '#/components/schemas/Point'
-            - type: 'null'
-        destination: { $ref: '#/components/schemas/Point' }
+        destination: { $ref: '#/components/schemas/Point', description: 'Адрес мероприятия с необязательной меткой' }
         meeting_instruction: { type: string, maxLength: 2000 }
         chat_url:
           oneOf:
@@ -944,18 +933,14 @@ components:
 
     Event:
       type: object
-      required: [id, title, starts_on, ends_on, meeting_point, pickup_point, destination,
+      required: [id, title, starts_on, ends_on, destination,
                  meeting_instruction, chat_url, join_open, is_admin, is_participant]
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
         starts_on: { type: string, format: date }
         ends_on: { type: string, format: date }
-        meeting_point: { $ref: '#/components/schemas/Point' }
-        pickup_point:
-          description: Уже с подстановкой — если не задана отдельно, равна meeting_point
-          $ref: '#/components/schemas/Point'
-        destination: { $ref: '#/components/schemas/Point' }
+        destination: { $ref: '#/components/schemas/Point', description: 'Адрес мероприятия с необязательной меткой' }
         meeting_instruction: { type: string }
         chat_url: { type: [string, 'null'] }
         join_open: { type: boolean }
@@ -1274,15 +1259,13 @@ components:
             - type: 'null'
         taxi:
           type: object
-          description: Данные для перехода в такси (CAP-10)
-          required: [from, to, yandex_go_url]
+          description: Ссылка на Яндекс Go с пунктом назначения из event.destination (CAP-10)
+          required: [yandex_go_url]
           properties:
-            from: { $ref: '#/components/schemas/Point' }
-            to: { $ref: '#/components/schemas/Point' }
             yandex_go_url:
               type: [string, 'null']
               format: uri
-              description: 'null, если у точек нет координат или ссылка такси не настроена на сервере'
+              description: 'null, если у мероприятия нет координат или ссылка такси не настроена на сервере'
 
     # ------------------------------------------------------------ админ
     AdminParticipant:
