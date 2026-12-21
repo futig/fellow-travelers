@@ -7,9 +7,10 @@ from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.models import Application, Base, Location, Trip, TripSource
+from app.models import Application, Base, Event, Location, Trip, TripSource
 from tests.db import alembic_config, migrate_from_scratch
 from tests.factories import make_application, make_audit_log, make_event, make_trip
+from tests.models.legacy import make_legacy_event
 
 
 def _diff(connection: Connection) -> list[object]:
@@ -22,6 +23,44 @@ def _diff(connection: Connection) -> list[object]:
 async def test_migration_matches_models(db_engine: AsyncEngine) -> None:
     async with db_engine.connect() as connection:
         assert await connection.run_sync(_diff) == []
+
+
+async def test_destination_survives_single_release_and_rollback(
+    db_engine: AsyncEngine, migrated_database: str
+) -> None:
+    try:
+        await asyncio.to_thread(command.downgrade, alembic_config(), "0008")
+        await db_engine.dispose()
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            old = await make_legacy_event(session)
+            await session.commit()
+
+        await asyncio.to_thread(command.upgrade, alembic_config(), "head")
+        await db_engine.dispose()
+        async with AsyncSession(db_engine, expire_on_commit=False) as session:
+            assert (await session.get_one(Event, old.id)).destination == old.destination
+            new = await make_event(session, destination={"address": "Музей"})
+            await session.commit()
+
+        await asyncio.to_thread(command.downgrade, alembic_config(), "0008")
+        await db_engine.dispose()
+        async with AsyncSession(db_engine) as session:
+            for event in (old, new):
+                points = await session.execute(
+                    text("SELECT meeting_point, pickup_point FROM events WHERE id=:id"),
+                    {"id": event.id},
+                )
+                assert points.one() == (event.destination, None)
+            await make_legacy_event(session)
+
+        await asyncio.to_thread(command.upgrade, alembic_config(), "head")
+        await db_engine.dispose()
+        async with AsyncSession(db_engine) as session:
+            assert (await session.get_one(Event, old.id)).destination == old.destination
+            assert (await session.get_one(Event, new.id)).destination == new.destination
+    finally:
+        await asyncio.to_thread(migrate_from_scratch, migrated_database)
+        await db_engine.dispose()
 
 
 async def test_downgrade_base_then_upgrade_head(
@@ -63,7 +102,7 @@ async def test_provider_code_and_legacy_provider_trips(
 
         # Given: старый рейс AeroAPI и ручной рейс
         async with AsyncSession(db_engine, expire_on_commit=False) as session:
-            event = await make_event(session)
+            event = await make_legacy_event(session)
             provider_trip = await make_trip(
                 session,
                 event_id=event.id,
