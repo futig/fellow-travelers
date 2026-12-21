@@ -71,14 +71,6 @@ jobs:
             *[!A-Za-z0-9]*) echo "::error::POSTGRES_PASSWORD должен быть буквенно-цифровым"; exit 1 ;;
           esac
 
-      - name: Проверить Telegram relay
-        if: inputs.action != 'rollback'
-        env:
-          TELEGRAM_RELAY_URL: ${{ secrets.TELEGRAM_RELAY_URL }}
-          TELEGRAM_RELAY_SECRET: ${{ secrets.TELEGRAM_RELAY_SECRET }}
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-        run: python3 .github/scripts/check-telegram-relay.py
-
       - name: Проверить Caddyfile
         if: inputs.update_infra
         run: |
@@ -228,13 +220,33 @@ jobs:
           (root / "sa-key.json").unlink(missing_ok=True)
           PY
 
+      # Необязательная проверка: не блокирует деплой и показывает, будет ли бот работать через relay.
+      - name: Проверить Telegram relay
+        id: telegram_relay
+        if: always() && inputs.action != 'rollback'
+        continue-on-error: true
+        env:
+          TELEGRAM_RELAY_URL: ${{ secrets.TELEGRAM_RELAY_URL }}
+          TELEGRAM_RELAY_SECRET: ${{ secrets.TELEGRAM_RELAY_SECRET }}
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: python3 .github/scripts/check-telegram-relay.py
+
       - name: Вывести результат
         if: always()
         env:
           DEPLOY_OUTCOME: ${{ steps.update_swarm.outcome }}
+          RELAY_OUTCOME: ${{ steps.telegram_relay.outcome || 'skipped' }}
         run: |
           {
             echo '## Rolling update'
             echo
             echo "Результат развёртывания и проверок: **$DEPLOY_OUTCOME**"
+            echo
+            if [[ "$RELAY_OUTCOME" == "success" ]]; then
+              echo 'Telegram relay: проверка пройдена, бот должен работать через relay.'
+            elif [[ "$RELAY_OUTCOME" == "failure" ]]; then
+              echo 'Telegram relay: проверка не пройдена (необязательный шаг) — бот может не работать через relay.'
+            else
+              echo 'Telegram relay: проверка не запускалась.'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

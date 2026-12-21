@@ -259,6 +259,30 @@ def _proxy_locations(config: str) -> dict[str | None, list[str]]:
     return result
 
 
+def test_telegram_relay_check_is_optional_and_runs_after_deploy() -> None:
+    workflow = yaml.safe_load((REPO_DIR / ".github/workflows/deploy.yml").read_text())
+    steps = workflow["jobs"]["deploy"]["steps"]
+    update = next(i for i, step in enumerate(steps) if step.get("id") == "update_swarm")
+    cleanup = next(
+        i
+        for i, step in enumerate(steps)
+        if step.get("name") == "Удалить временные учётные данные runner"
+    )
+    relay_index = next(
+        i for i, step in enumerate(steps) if step.get("name") == "Проверить Telegram relay"
+    )
+    relay = steps[relay_index]
+    assert update < cleanup < relay_index
+    assert relay["id"] == "telegram_relay"
+    assert relay["continue-on-error"] is True
+    assert "always()" in relay["if"]
+    assert "inputs.action != 'rollback'" in relay["if"]
+    summary = steps[-1]
+    assert summary["name"] == "Вывести результат"
+    assert summary["if"] == "always()"
+    assert summary["env"]["RELAY_OUTCOME"] == "${{ steps.telegram_relay.outcome || 'skipped' }}"
+
+
 def test_yandex_rasp_key_is_reported_and_uploaded_to_vm() -> None:
     workflow = yaml.safe_load((REPO_DIR / ".github/workflows/deploy.yml").read_text())
     steps = workflow["jobs"]["deploy"]["steps"]
