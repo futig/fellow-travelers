@@ -290,14 +290,19 @@ def stop_application():
     # Only for the incompatible event schema change. DB, proxy, network and
     # assets are external to this stack. A failed migration can leave it absent.
     if STACK in run("docker", "stack", "ls", "--format", "{{.Name}}").split():
-        run("docker", "stack", "rm", "--detach=false", STACK, timeout=180)
+        # Docker 24 removes stacks asynchronously and has no --detach flag.
+        run("docker", "stack", "rm", STACK, timeout=180)
     deadline = time.monotonic() + 120
-    while run(
-        "docker", "ps", "-q", "--filter", "label=com.docker.stack.namespace=" + STACK
-    ).strip():
+    label = "label=com.docker.stack.namespace=" + STACK
+    while True:
+        services = run("docker", "service", "ls", "-q", "--filter", label)
+        containers = run("docker", "ps", "-q", "--filter", label)
+        # Services may still schedule tasks even when no container is running yet.
+        if not services.strip() and not containers.strip():
+            return
         if time.monotonic() >= deadline:
             raise DeployError(
-                "Application containers still running before schema change"
+                "Application services or containers still running before schema change"
             )
         time.sleep(2)
 

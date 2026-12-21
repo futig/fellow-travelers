@@ -209,15 +209,40 @@ def test_failed_address_release_restores_schema_before_legacy_api(
     assert controller.deploy_stack.call_args.args[0] == controller.ROOT / "releases/100-1/app.yml"
 
 
+@pytest.mark.parametrize("remaining", [("service", ""), ("", "worker"), ("service", "worker")])
 def test_address_migration_waits_for_application_only(
-    controller: ModuleType, monkeypatch: pytest.MonkeyPatch
+    controller: ModuleType, monkeypatch: pytest.MonkeyPatch, remaining: tuple[str, str]
 ) -> None:
-    commands = Mock(side_effect=["fellow\nfellow-infra", "", "worker", ""])
+    commands = Mock(side_effect=["fellow\nfellow-infra", "", *remaining, "", ""])
     monkeypatch.setattr(controller, "run", commands)
     monkeypatch.setattr(controller.time, "sleep", Mock())
     controller.stop_application()
-    assert commands.call_args_list[1].args == ("docker", "stack", "rm", "--detach=false", "fellow")
-    assert commands.call_args_list[-1].args[-1] == "label=com.docker.stack.namespace=fellow"
+    assert commands.call_args_list[1].args == ("docker", "stack", "rm", "fellow")
+    for call in commands.call_args_list[2:]:
+        assert call.args[-1] == "label=com.docker.stack.namespace=fellow"
+    controller.time.sleep.assert_called_once()
+
+
+def test_address_migration_allows_already_removed_stack(
+    controller: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commands = Mock(side_effect=["fellow-infra", "", ""])
+    monkeypatch.setattr(controller, "run", commands)
+    monkeypatch.setattr(controller.time, "sleep", Mock())
+    controller.stop_application()
+    assert all(call.args[:3] != ("docker", "stack", "rm") for call in commands.call_args_list)
+    controller.time.sleep.assert_not_called()
+
+
+@pytest.mark.parametrize("remaining", [("service", ""), ("", "worker")])
+def test_address_migration_refuses_to_continue_if_application_does_not_stop(
+    controller: ModuleType, monkeypatch: pytest.MonkeyPatch, remaining: tuple[str, str]
+) -> None:
+    monkeypatch.setattr(controller, "run", Mock(side_effect=["fellow", "", *remaining, *remaining]))
+    monkeypatch.setattr(controller.time, "monotonic", Mock(side_effect=[0, 0, 120]))
+    monkeypatch.setattr(controller.time, "sleep", Mock())
+    with pytest.raises(controller.DeployError, match="still running before schema change"):
+        controller.stop_application()
     controller.time.sleep.assert_called_once()
 
 
