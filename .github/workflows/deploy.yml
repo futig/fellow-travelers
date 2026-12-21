@@ -129,6 +129,18 @@ jobs:
             echo 'Яндекс Карты — сборка без встроенной карты.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Проверить настройку Яндекс.Расписаний
+        if: inputs.action != 'rollback'
+        env:
+          YANDEX_RASP_KEY_CONFIGURED: ${{ secrets.YANDEX_RASP_API_KEY != '' }}
+        run: |
+          if [[ "$YANDEX_RASP_KEY_CONFIGURED" == true ]]; then
+            echo 'Яндекс.Расписания — ключ API задан. Поиск рейсов и опрос расписания включены.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning::YANDEX_RASP_API_KEY не задан. Поиск рейсов отвечает 503, ручные рейсы работают.'
+            echo 'Яндекс.Расписания — ключ API не задан.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Образ мини-приложения
         if: inputs.action != 'rollback'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2

@@ -259,6 +259,15 @@ def _proxy_locations(config: str) -> dict[str | None, list[str]]:
     return result
 
 
+def test_yandex_rasp_key_is_reported_and_uploaded_to_vm() -> None:
+    workflow = yaml.safe_load((REPO_DIR / ".github/workflows/deploy.yml").read_text())
+    steps = workflow["jobs"]["deploy"]["steps"]
+    check = next(step for step in steps if "YANDEX_RASP_KEY_CONFIGURED" in step.get("env", {}))
+    assert check["env"]["YANDEX_RASP_KEY_CONFIGURED"] == "${{ secrets.YANDEX_RASP_API_KEY != '' }}"
+    upload = next(step for step in steps if step.get("id") == "upload_secrets")
+    assert upload["env"]["YANDEX_RASP_API_KEY"] == "${{ secrets.YANDEX_RASP_API_KEY }}"
+
+
 def test_nginx_proxies_only_api_and_maps_loader() -> None:
     # Служебные /metrics, /readyz и /healthz остаются внутри сети.
     assert _proxy_locations(NGINX_CONF.read_text()) == {
