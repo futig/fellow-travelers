@@ -20,6 +20,9 @@ test('при отказе Яндекса доступны внешний пои�
       requests++;
       await route.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
     });
+    await page.route('**/event-map-geocode**', async (route) => {
+      await route.fulfill({ status: 403, contentType: 'application/json', body: '{}' });
+    });
     await createEvent(page, uniqueTitle('Без метки'), async () => {
       expect(requests).toBe(0);
       await page.getByRole('button', { name: 'Указать на карте' }).click();
@@ -40,7 +43,26 @@ test('при отказе Яндекса доступны внешний пои�
   }
 });
 
-// Подменяется только внешний SDK. Настоящий iframe, адаптер и обмен сообщениями сохраняются.
+// Подменяются только внешний SDK и HTTP-геокодер. Настоящий iframe, адаптер и обмен сообщениями сохраняются.
+function geocodeJson(address: string, lon: number, lat: number) {
+  return JSON.stringify({
+    response: {
+      GeoObjectCollection: {
+        featureMember: [
+          {
+            GeoObject: {
+              metaDataProperty: {
+                GeocoderMetaData: { text: address, Address: { formatted: address } },
+              },
+              Point: { pos: `${lon} ${lat}` },
+            },
+          },
+        ],
+      },
+    },
+  });
+}
+
 const sdk = `
   window.ymaps3 = {
     ready: Promise.resolve(),
@@ -83,10 +105,22 @@ test('метка сохраняется, а такси получает толь
       requests.push(await route.request().allHeaders());
       await route.fulfill({ contentType: 'application/javascript', body: sdk });
     });
+    const geocodeRequests: string[] = [];
+    await page.route('**/event-map-geocode**', async (route) => {
+      const query = new URL(route.request().url()).searchParams.get('geocode') ?? '';
+      geocodeRequests.push(query);
+      const reverse = /^-?\d+(?:\.\d+)?,-?\d+(?:\.\d+)?$/.test(query);
+      await route.fulfill({
+        contentType: 'application/json',
+        body: reverse
+          ? geocodeJson('Москва, Тверская улица, 1', 37.64, 55.82)
+          : geocodeJson('Отель «Космос»', 37.62, 55.75),
+      });
+    });
     const map = page.frameLocator('iframe[title="Яндекс Карты"]').locator('#map');
     await createEvent(page, title, async () => {
       await page.getByRole('button', { name: 'Указать на карте' }).click();
-      await expect(map).toHaveAttribute('data-center', '60.6,56.84');
+      await expect(map).toHaveAttribute('data-center', '37.62,55.75');
       const src = await page.getByTitle('Яндекс Карты').getAttribute('src');
       expect(src).toBe('/event-map.html');
       expect(requests).toHaveLength(1);
@@ -97,14 +131,22 @@ test('метка сохраняется, а такси получает толь
       await expect(map).toHaveAttribute('data-parent-access', 'SecurityError');
       await expect(map).toHaveAttribute('data-storage-access', 'SecurityError');
       await map.click();
+      await expect(page.getByRole('dialog')).toContainText('Москва, Тверская улица, 1');
       await page.getByRole('button', { name: 'Подтвердить' }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(page.getByLabel('Адрес', { exact: true })).toHaveValue(
+        'Москва, Тверская улица, 1',
+      );
       await expect(page.getByText('Точка указана')).toBeVisible();
     });
     await page.getByRole('button', { name: /Настройки группы/ }).click();
+    await expect(page.getByLabel('Адрес', { exact: true })).toHaveValue(
+      'Москва, Тверская улица, 1',
+    );
     await page.getByRole('button', { name: 'Изменить на карте' }).click();
     await expect(map).toHaveAttribute('data-center', '37.64,55.82');
     expect(requests).toHaveLength(2);
+    expect(geocodeRequests).toEqual(['Отель «Космос»', '37.64,55.82']);
     await page.evaluate(() => {
       const bridge = globalThis as unknown as {
         Telegram: { WebView: { receiveEvent(name: string): void } };
@@ -112,7 +154,9 @@ test('метка сохраняется, а такси получает толь
       bridge.Telegram.WebView.receiveEvent('back_button_pressed');
     });
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByLabel('Адрес', { exact: true })).toHaveValue('Отель «Космос»');
+    await expect(page.getByLabel('Адрес', { exact: true })).toHaveValue(
+      'Москва, Тверская улица, 1',
+    );
     await expect(page.getByText('Точка указана')).toBeVisible();
     await page.getByRole('button', { name: 'Сохранить' }).click();
     await addFlight(page, {
