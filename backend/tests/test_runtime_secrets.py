@@ -189,6 +189,8 @@ def test_production_spec_has_only_secret_paths() -> None:
 def test_swarm_deploy_step_cannot_receive_application_secret_values() -> None:
     workflow = yaml.safe_load((REPO / ".github/workflows/deploy.yml").read_text())
     steps = workflow["jobs"]["deploy"]["steps"]
+    upload = next(step for step in steps if step.get("id") == "upload_secrets")
+    assert upload["env"]["YANDEX_RASP_API_KEY"] == "${{ secrets.YANDEX_RASP_API_KEY }}"
     deploy = next(step for step in steps if step.get("id") == "update_swarm")
     assert not set(PAYLOAD) & deploy["env"].keys()
     assert not any(name in deploy["run"] for name in PAYLOAD)

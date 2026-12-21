@@ -132,6 +132,7 @@ def install_legacy_secrets(containers, release, installer_path):
     token = secret("api", "BOT_TOKEN", "bot_token")
     password = secret("db", "POSTGRES_PASSWORD", "password")
     relay = secret("bot", "TELEGRAM_RELAY_SECRET", "telegram_relay_secret")
+    yandex_key = secret("api", "YANDEX_RASP_API_KEY", "yandex_rasp_api_key")
     installer = runpy.run_path(str(installer_path), run_name="secret_installer")
     installer["install"](
         release,
@@ -139,6 +140,7 @@ def install_legacy_secrets(containers, release, installer_path):
             "BOT_TOKEN": token,
             "POSTGRES_PASSWORD": password,
             "TELEGRAM_RELAY_SECRET": relay,
+            "YANDEX_RASP_API_KEY": yandex_key,
         },
     )
 
