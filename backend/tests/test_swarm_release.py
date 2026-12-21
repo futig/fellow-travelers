@@ -391,6 +391,47 @@ def test_unsupported_image_is_rejected_before_running_services_are_changed(
     assert json.loads((controller.ROOT / "current.json").read_text()) == installed
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [("env", "env-yandex-key"), ("file", "file-yandex-key"), ("none", "")],
+)
+def test_legacy_secrets_preserve_yandex_key(
+    controller: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    source: str,
+    expected: str,
+) -> None:
+    env = ["BOT_TOKEN=123:token"]
+    mounts: list[dict[str, str]] = []
+    if source == "env":
+        env.append("YANDEX_RASP_API_KEY=env-yandex-key")
+    elif source == "file":
+        secrets_dir = tmp_path / "api-secrets"
+        secrets_dir.mkdir()
+        (secrets_dir / "yandex_rasp_api_key").write_text("file-yandex-key")
+        mounts = [{"Destination": "/run/secrets", "Source": str(secrets_dir)}]
+    containers = {
+        "api": {"Config": {"Env": env}, "Mounts": mounts},
+        "db": {"Config": {"Env": ["POSTGRES_PASSWORD=abc123"]}, "Mounts": []},
+        "bot": {"Config": {"Env": ["TELEGRAM_RELAY_SECRET=relay-secret"]}, "Mounts": []},
+    }
+    install = Mock()
+    monkeypatch.setattr(controller.runpy, "run_path", Mock(return_value={"install": install}))
+
+    controller.install_legacy_secrets(containers, "101-1", Path("install-secrets.py"))
+
+    install.assert_called_once_with(
+        "101-1",
+        {
+            "BOT_TOKEN": "123:token",
+            "POSTGRES_PASSWORD": "abc123",
+            "TELEGRAM_RELAY_SECRET": "relay-secret",
+            "YANDEX_RASP_API_KEY": expected,
+        },
+    )
+
+
 def test_migration_gets_file_secrets_and_required_nonsecret_settings(
     controller: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
