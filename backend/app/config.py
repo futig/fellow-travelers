@@ -1,7 +1,7 @@
 import os
 import re
 from functools import lru_cache
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     bot_username: str
     telegram_relay_url: HttpUrl | None = None
     telegram_relay_secret: SecretStr = SecretStr("")
+    bot_update_mode: Literal["polling", "webhook"] = "polling"
+    telegram_webhook_url: HttpUrl | None = None
+    telegram_webhook_secret: SecretStr = SecretStr("")
     init_data_max_age_seconds: int = 86400
     debug: bool = False
     log_level: str = "INFO"
@@ -68,7 +71,7 @@ class Settings(BaseSettings):
             raise ValueError("YANDEX_RASP_BASE_URL: ожидается адрес, начинающийся с http")
         return url.rstrip("/")
 
-    @field_validator("telegram_relay_url", mode="before")
+    @field_validator("telegram_relay_url", "telegram_webhook_url", mode="before")
     @classmethod
     def empty_relay_url(cls, value: object) -> object:
         return None if value == "" else value
@@ -98,6 +101,20 @@ class Settings(BaseSettings):
             or url.path not in (None, "/")
         ):
             raise ValueError("TELEGRAM_RELAY_URL должен быть HTTPS-адресом без пути и параметров")
+        return self
+
+    @model_validator(mode="after")
+    def validate_webhook(self) -> Self:
+        secret = self.telegram_webhook_secret.get_secret_value()
+        if secret and not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", secret):
+            raise ValueError("TELEGRAM_WEBHOOK_SECRET: ожидается 1–256 символов [A-Za-z0-9_-]")
+        if self.bot_update_mode == "webhook" and not secret:
+            raise ValueError("Для webhook требуется TELEGRAM_WEBHOOK_SECRET")
+        url = self.telegram_webhook_url
+        if url and (
+            url.scheme != "https" or url.username or url.password or url.query or url.fragment
+        ):
+            raise ValueError("TELEGRAM_WEBHOOK_URL должен быть HTTPS-адресом без параметров")
         return self
 
 

@@ -30,6 +30,8 @@ CONFIG_KEYS = (
     "SECRETS_RELEASE",
     "BOT_USERNAME",
     "TELEGRAM_RELAY_URL",
+    "BOT_UPDATE_MODE",
+    "TELEGRAM_WEBHOOK_URL",
     "INIT_DATA_MAX_AGE_SECONDS",
     "DEBUG",
     "LOG_LEVEL",
@@ -44,6 +46,8 @@ DEFAULTS = {
     "LOG_LEVEL": "INFO",
     "WORKER_METRICS_PORT": "9100",
     "TELEGRAM_RELAY_URL": "",
+    "BOT_UPDATE_MODE": "polling",
+    "TELEGRAM_WEBHOOK_URL": "",
     "ACME_CA": "https://acme-v02.api.letsencrypt.org/directory",
 }
 
@@ -372,6 +376,19 @@ def preflight(config):
         "s=get_settings(); assert s.database_url and s.bot_token.get_secret_value(); "
         "assert any(getattr(r, 'path', None) == '/readyz' for r in app.routes)",
     )
+    if config.get("BOT_UPDATE_MODE", "polling") == "webhook":
+        run(
+            "docker", "run", "--rm", "--network", "none",
+            "-e", "APP_SECRETS_DIR=/run/secrets",
+            "-e", "BOT_USERNAME=" + config["BOT_USERNAME"],
+            "-e", "BOT_UPDATE_MODE=webhook",
+            "-e", "TELEGRAM_RELAY_URL=" + config.get("TELEGRAM_RELAY_URL", ""),
+            "-e", "TELEGRAM_WEBHOOK_URL=" + config.get("TELEGRAM_WEBHOOK_URL", ""),
+            "-v", str(SECRETS / config["SECRETS_RELEASE"] / "bot") + ":/run/secrets:ro",
+            config["API_IMAGE"], "python", "-c",
+            "from app.config import get_settings; from app.bot.webhook import create_webhook_app; "
+            "assert get_settings().telegram_webhook_secret.get_secret_value()",
+        )
 
 
 def smoke(config):
@@ -419,6 +436,19 @@ for path in sorted(parser.assets):
     actual = status(url)
     if actual != 200:
         raise RuntimeError(f'Smoke check {url}: expected 200, got {actual}')
+"""
+    if config.get("BOT_UPDATE_MODE", "polling") == "webhook":
+        probe += """
+if status('http://bot:8080/healthz') != 200:
+    raise RuntimeError('Smoke check: bot webhook is unavailable')
+request = urllib.request.Request('http://web/api/telegram/webhook', data=b'{}')
+try:
+    urllib.request.urlopen(request, timeout=5).close()
+except urllib.error.HTTPError as error:
+    if error.code != 401:
+        raise RuntimeError('Smoke check: webhook route must reject unsigned requests') from None
+else:
+    raise RuntimeError('Smoke check: webhook route accepted an unsigned request')
 """
     run(
         "docker",

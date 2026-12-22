@@ -292,9 +292,10 @@ def test_yandex_rasp_key_is_reported_and_uploaded_to_vm() -> None:
     assert upload["env"]["YANDEX_RASP_API_KEY"] == "${{ secrets.YANDEX_RASP_API_KEY }}"
 
 
-def test_nginx_proxies_only_api_and_maps_loader() -> None:
+def test_nginx_proxies_only_api_webhook_and_maps_loader() -> None:
     # Служебные /metrics, /readyz и /healthz остаются внутри сети.
     assert _proxy_locations(NGINX_CONF.read_text()) == {
+        "/api/telegram/webhook": ["proxy_pass $bot"],
         "/api/": ["proxy_pass $api"],
         "/event-map-sdk": ["proxy_pass https://api-maps.yandex.ru/v3/?apikey=$maps_key&lang=ru_RU"],
         "/event-map-geocode": [

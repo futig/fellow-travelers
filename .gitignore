@@ -1,4 +1,5 @@
 .claude/
 .env
+/.env.vercel
 ci-key.json
 __pycache__/

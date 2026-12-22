@@ -72,6 +72,11 @@ PostgreSQL, Caddy и backup при обычном релизе не пересо
 `ACME_CA` (боевой Let's Encrypt). Actions Variable `YC_VM_SSH_USER` по умолчанию
 равна `yc-user`.
 
+Для webhook бота дополнительно нужны Secret `TELEGRAM_WEBHOOK_SECRET` и Variables
+`BOT_UPDATE_MODE=webhook`, `TELEGRAM_WEBHOOK_URL`. Очередь и дедупликация хранятся только
+в памяти одного контейнера бота. Порядок переключения и отката —
+[`telegram-relay.md`](telegram-relay.md#webhook-через-vercel).
+
 Публичная часть SSH-ключа должна быть в `~yc-user/.ssh/authorized_keys`.
 Пользователю требуется `sudo -n python3`: контроллер управляет Docker и первым
 переходом с COI. Host key проверяется с `StrictHostKeyChecking=yes`; не заменять
