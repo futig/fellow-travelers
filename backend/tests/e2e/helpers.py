@@ -1,12 +1,24 @@
 """Общие хелперы e2e-сценариев: люди, вызовы API и подготовка групп."""
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from httpx import AsyncClient, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models import (
+    Application,
+    Event,
+    Membership,
+    Notification,
+    NotifyKind,
+    Transfer,
+    Trip,
+    User,
+)
 from app.services.users import TelegramProfile, save_phone
 from tests.api.conftest import auth_headers
 from tests.helpers.contract import assert_contract
@@ -180,6 +192,20 @@ async def join(client: AsyncClient, session: AsyncSession, who: Person, code: st
     assert joined.json()["id"] == preview.json()["event_id"]
 
 
+async def create_event_with_members(
+    client: AsyncClient,
+    session: AsyncSession,
+    title: str,
+    people: Iterable[Person],
+    **extra: Any,
+) -> tuple[str, str]:
+    """Админ создаёт группу, перечисленные люди вступают по приглашению."""
+    event_id, code = await create_event(client, title, **extra)
+    for who in people:
+        await join(client, session, who, code)
+    return event_id, code
+
+
 async def apply(
     client: AsyncClient,
     session: AsyncSession,
@@ -280,3 +306,81 @@ def member_names(transfer: dict[str, Any]) -> list[str]:
 
 def by_name(participants: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {p["contact"]["first_name"]: p for p in participants["participants"]}
+
+
+# ---------------------------------------------------------------- проверки БД
+
+
+async def event_row(session: AsyncSession, event_id: str) -> Event | None:
+    """Свежая строка группы из БД."""
+    stmt = (
+        select(Event)
+        .where(Event.id == uuid.UUID(event_id))
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(stmt)
+
+
+async def trip_row(session: AsyncSession, trip_id: str) -> Trip:
+    """Свежая строка рейса из БД."""
+    stmt = (
+        select(Trip).where(Trip.id == uuid.UUID(trip_id)).execution_options(populate_existing=True)
+    )
+    row = await session.scalar(stmt)
+    assert row is not None
+    return row
+
+
+async def application_row(session: AsyncSession, event_id: str, who: Person) -> Application:
+    """Свежая строка заявки участника в группе."""
+    stmt = (
+        select(Application)
+        .join(User, User.id == Application.user_id)
+        .where(
+            Application.event_id == uuid.UUID(event_id),
+            User.telegram_id == who.telegram_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    row = await session.scalar(stmt)
+    assert row is not None
+    return row
+
+
+async def transfer_row(session: AsyncSession, transfer_id: str) -> Transfer | None:
+    """Свежая строка трансфера из БД."""
+    stmt = (
+        select(Transfer)
+        .where(Transfer.id == uuid.UUID(transfer_id))
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(stmt)
+
+
+async def membership_row(session: AsyncSession, event_id: str, who: Person) -> Membership | None:
+    """Строка участия пользователя в группе, если она есть."""
+    stmt = (
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(
+            Membership.event_id == uuid.UUID(event_id),
+            User.telegram_id == who.telegram_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    return await session.scalar(stmt)
+
+
+async def notifications_of(
+    session: AsyncSession, event_id: str, *, kind: NotifyKind | None = None
+) -> list[Notification]:
+    """Уведомления группы (опционально одного вида), свежие из БД."""
+    stmt = (
+        select(Notification)
+        .where(Notification.event_id == uuid.UUID(event_id))
+        .order_by(Notification.created_at, Notification.id)
+        .execution_options(populate_existing=True)
+    )
+    if kind is not None:
+        stmt = stmt.where(Notification.kind == kind)
+    return list((await session.scalars(stmt)).all())
