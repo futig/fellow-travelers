@@ -1,8 +1,9 @@
-"""Данные, фейки и хелперы сквозного MVP-сценария."""
+"""Данные, фейки и хелперы тестов MVP с поставщиком рейсов."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from app.models import (
@@ -10,6 +11,7 @@ from app.models import (
     TripStatus,
 )
 from app.providers import ProviderTripRef, TripInfo, TripQuery
+from app.services import trips_provider
 from tests.e2e.helpers import ADMIN, airport_id, call
 
 FLIGHT_NUMBER = "SU 1234"
@@ -169,3 +171,22 @@ async def board(client: AsyncClient, event_id: str) -> dict[str, Any]:
     )
     data: dict[str, Any] = response.json()
     return data
+
+
+def install_provider(monkeypatch: pytest.MonkeyPatch, flights: list[TripInfo]) -> FakeProvider:
+    """Подменяет `services.trips_provider.get_provider` фейковым поставщиком."""
+    provider = FakeProvider(flights)
+    monkeypatch.setattr(trips_provider, "get_provider", lambda: provider)
+    return provider
+
+
+async def seed_provider_trips(
+    client: AsyncClient, event_id: str, *provider_refs: str
+) -> list[dict[str, Any]]:
+    """Ищет расписание у поставщика и сохраняет в группу указанные `provider_ref`."""
+    preview = await search_provider(client, event_id)
+    by_ref = {trip["provider_ref"]: trip for trip in preview}
+    saved: list[dict[str, Any]] = []
+    for provider_ref in provider_refs:
+        saved.append(await save_provider(client, event_id, by_ref[provider_ref]))
+    return saved
