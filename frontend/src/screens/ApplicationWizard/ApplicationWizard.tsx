@@ -90,6 +90,8 @@ function viewTitle(view: View, mode: TripMode | undefined): string {
       return 'Найдите рейс';
     case 'results':
       return 'Выберите рейс';
+    case 'manual':
+      return 'Добавить рейс вручную';
     case 'companion':
       return mode ? `${tripWords(mode).secondPersonPlural} с кем-то?` : 'Попутчики';
     case 'baggage':
@@ -174,7 +176,13 @@ export function ApplicationWizard() {
   }
 
   function pickTrip(trip: Trip) {
-    proceed({ ...draft, trip }, { name: 'companion' });
+    // Ручной рейс и пустой/устаревший список результатов не должны оставаться в истории.
+    let base = stack;
+    if (view.name === 'manual') {
+      base = base.slice(0, -1);
+      if (base[base.length - 1]?.name === 'results') base = base.slice(0, -1);
+    }
+    update({ draft: { ...draft, trip }, stack: advance(base, { name: 'companion' }) });
   }
 
   function submit() {
@@ -220,6 +228,7 @@ export function ApplicationWizard() {
     case 'city':
     case 'search':
     case 'results':
+    case 'manual':
       return (
         <TripStep
           eventId={eventId}

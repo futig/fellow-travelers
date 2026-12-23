@@ -21,6 +21,7 @@ import { ApplicationWizard } from './ApplicationWizard';
 const api = vi.hoisted(() => ({
   fetchMe: vi.fn(),
   fetchEventTrips: vi.fn(),
+  createTrip: vi.fn(),
   fetchMyApplication: vi.fn(),
   upsertMyApplication: vi.fn(),
   searchProviderTrips: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock('../../api/me', async (importOriginal) => ({
 vi.mock('../../api/trips', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/trips')>()),
   fetchEventTrips: api.fetchEventTrips,
+  createTrip: api.createTrip,
 }));
 vi.mock('../../api/tripSearch', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/tripSearch')>()),
@@ -183,6 +185,7 @@ describe('ApplicationWizard', () => {
     backButton.handler = null;
     api.fetchMe.mockReset().mockResolvedValue(me);
     api.fetchEventTrips.mockReset().mockResolvedValue([su1148, su1150, u6night]);
+    api.createTrip.mockReset();
     api.searchProviderTrips.mockReset().mockResolvedValue([]);
     api.saveProviderTrip.mockReset();
     api.searchLocations.mockReset().mockImplementation(async (q: string, kind: string) => {
@@ -515,6 +518,163 @@ describe('ApplicationWizard', () => {
       const alert = await screen.findByRole('alert');
       expect(alert).toHaveTextContent('Сервис временно недоступен');
       expect(alert).not.toHaveTextContent(/Сервис поиска рейсов недоступен/);
+    });
+  });
+
+  describe('ручной рейс', () => {
+    const DEP_LABEL = 'Вылет (местное время аэропорта вылета)';
+    const ARR_LABEL = 'Прилёт (местное время аэропорта прилёта)';
+
+    async function openManualFromEmptySearch() {
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+      expect(await heading('Мы не нашли рейсы')).toBeInTheDocument();
+      await click('Добавить рейс вручную');
+      expect(await heading('Добавить рейс вручную')).toBeInTheDocument();
+    }
+
+    function fillFlightTimes() {
+      fireEvent.change(screen.getByLabelText(DEP_LABEL), { target: { value: '2026-08-22T08:40' } });
+      fireEvent.change(screen.getByLabelText(ARR_LABEL), { target: { value: '2026-08-22T12:25' } });
+    }
+
+    it('пустой поиск → форма с предзаполненным маршрутом → создание → попутчики и сводка', async () => {
+      const created = makeTrip({
+        id: '55555555-5555-4555-8555-555555555555',
+        event_id: EVENT_ID,
+        number: 'SU9988',
+      });
+      api.createTrip.mockResolvedValue(created);
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await userEvent.type(screen.getByLabelText('Номер рейса'), 'su 1234');
+      await click('Найти');
+      expect(await heading('Мы не нашли рейсы')).toBeInTheDocument();
+      await click('Добавить рейс вручную');
+      expect(await heading('Добавить рейс вручную')).toBeInTheDocument();
+
+      expect(screen.getByRole('button', { name: 'Самолёт' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      expect(screen.getByLabelText('Номер рейса')).toHaveValue('SU 1234');
+      expect(
+        screen.getByRole('button', { name: /Аэропорт вылета: Москва · SVO/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт прилёта: Геленджик · GDZ/ }),
+      ).toBeInTheDocument();
+
+      const number = screen.getByLabelText('Номер рейса');
+      await userEvent.clear(number);
+      await userEvent.type(number, 'su 9988');
+      expect(number).toHaveValue('SU 9988');
+      fillFlightTimes();
+      await click('Добавить рейс');
+
+      expect(api.createTrip).toHaveBeenCalledWith(EVENT_ID, {
+        mode: 'flight',
+        number: 'SU9988',
+        departure_location_id: SVO.id,
+        arrival_location_id: GDZ.id,
+        scheduled_departure: '2026-08-22T08:40:00',
+        scheduled_arrival: '2026-08-22T12:25:00',
+      });
+      expect(await heading('Летите с кем-то?')).toBeInTheDocument();
+      // Ручная форма и пустые результаты не остались в стеке: «Назад» ведёт на форму поиска.
+      expect(screen.getByRole('button', { name: 'Найдите рейс' })).toBeInTheDocument();
+
+      await click(/Нет, лечу один/);
+      await click(/Только ручная кладь/);
+      await click('15 минут');
+      expect(await heading('Всё верно?')).toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'Рейс SU 9988' })).toBeInTheDocument();
+    });
+
+    it('валидация: без номера и времени не отправляет и показывает ошибки под полями', async () => {
+      renderWizard();
+      await openManualFromEmptySearch();
+      await click('Добавить рейс');
+
+      expect(api.createTrip).not.toHaveBeenCalled();
+      expect(screen.getByLabelText('Номер рейса')).toHaveAccessibleDescription(
+        /Укажите номер рейса/,
+      );
+      expect(screen.getByLabelText(DEP_LABEL)).toHaveAccessibleDescription(/Укажите время вылета/);
+      expect(screen.getByLabelText(ARR_LABEL)).toHaveAccessibleDescription(/Укажите время прилёта/);
+
+      // Смена вида транспорта сбрасывает выбранные точки и меняет подписи.
+      await click('Поезд');
+      expect(screen.getByRole('button', { name: 'Поезд' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByLabelText('Вокзал отправления')).toHaveValue('');
+      expect(screen.getByLabelText('Вокзал прибытия')).toHaveValue('');
+      expect(
+        screen.getByLabelText('Отправление (местное время вокзала отправления)'),
+      ).toBeInTheDocument();
+    });
+
+    it('422 от API: ошибка под полем и общий текст, гаснет после правки поля', async () => {
+      api.createTrip.mockRejectedValue(
+        new ApiError(422, 'VALIDATION_ERROR', 'Проверьте введённые данные', {
+          number: 'Такой рейс уже добавлен',
+        }),
+      );
+      renderWizard();
+      await openManualFromEmptySearch();
+      await userEvent.type(screen.getByLabelText('Номер рейса'), 'SU1148');
+      fillFlightTimes();
+      await click('Добавить рейс');
+
+      expect(await screen.findByLabelText('Номер рейса')).toHaveAccessibleDescription(
+        /Такой рейс уже добавлен/,
+      );
+      expect(screen.getByRole('alert')).toHaveTextContent('Проверьте введённые данные');
+      expect(await heading('Добавить рейс вручную')).toBeInTheDocument();
+
+      await userEvent.type(screen.getByLabelText('Номер рейса'), '0');
+      expect(screen.getByLabelText('Номер рейса')).not.toHaveAccessibleDescription(
+        /Такой рейс уже добавлен/,
+      );
+    });
+
+    it('503 поиска поставщика — ручной рейс доступен с экрана ошибки', async () => {
+      api.searchProviderTrips.mockRejectedValue(
+        new ApiError(503, 'TRIP_PROVIDER_UNAVAILABLE', 'Поиск недоступен'),
+      );
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Не удалось найти рейсы')).toBeInTheDocument();
+      await click('Добавить рейс вручную');
+      expect(await heading('Добавить рейс вручную')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт вылета: Москва · SVO/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт прилёта: Геленджик · GDZ/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('несколько найденных рейсов — под списком можно добавить свой вручную', async () => {
+      api.searchProviderTrips.mockResolvedValue([
+        makeProviderTrip({ provider_ref: 'flight-early', number: 'SU1234' }),
+        makeProviderTrip({ provider_ref: 'flight-late', number: 'SU1250' }),
+      ]);
+      renderWizard();
+      await openRouteSearch();
+      await fillFlightRoute();
+      await click('Найти');
+
+      expect(await heading('Выберите рейс')).toBeInTheDocument();
+      await click('Добавить рейс вручную');
+      expect(await heading('Добавить рейс вручную')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Аэропорт вылета: Москва · SVO/ }),
+      ).toBeInTheDocument();
     });
   });
 

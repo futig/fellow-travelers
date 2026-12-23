@@ -238,7 +238,11 @@ paths:
     post:
       operationId: createTrip
       tags: [trips]
-      summary: Добавить рейс вручную (только админ)
+      summary: Добавить рейс вручную (участник или админ)
+      description: |
+        Участник группы может добавить свой рейс, если его нет в расписании
+        поставщика; админ группы тоже может. Запись создаётся с `source=manual`.
+        Для `flight` обе точки — аэропорты, для `train` — вокзалы.
       x-stage: pre-mvp
       requestBody:
         required: true
@@ -251,7 +255,6 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Trip' }
-        '403': { $ref: '#/components/responses/Forbidden' }
         '422': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Event, Trip, User
 from tests.api.trips.helpers import (
     MISSING_ID,
+    OTHER_TELEGRAM_ID,
     fields,
     post_trip,
     trip_payload,
@@ -18,6 +19,7 @@ from tests.api.trips.helpers import (
 from tests.factories import (
     get_location,
     make_event,
+    make_membership,
 )
 
 # ---------------------------------------------------------------- POST
@@ -198,3 +200,19 @@ async def test_create_trip_same_number_in_other_event(
     assert (await post_trip(api_client, event.id, payload)).status_code == 201
 
     assert (await post_trip(api_client, other_event.id, payload)).status_code == 201
+
+
+async def test_create_flight_by_member(
+    api_client: AsyncClient, db_session: AsyncSession, other_user: User, event: Event
+) -> None:
+    await make_membership(db_session, event_id=event.id, user_id=other_user.id)
+
+    response = await post_trip(
+        api_client, event.id, await trip_payload(db_session), OTHER_TELEGRAM_ID
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["mode"] == "flight"
+    assert body["number"] == "SU1234"
+    assert body["source"] == "manual"
