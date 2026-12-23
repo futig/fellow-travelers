@@ -8,5 +8,4 @@ if (!keyPattern.test(mapsKey)) {
 if (!keyPattern.test(geocoderKey)) {
   throw new Error('Недопустимый формат YANDEX_GEOCODER_API_KEY');
 }
-const geocoder = geocoderKey || mapsKey;
-process.stdout.write(`set $maps_key "${mapsKey}";\nset $geocoder_key "${geocoder}";\n`);
+process.stdout.write(`set $maps_key "${mapsKey}";\nset $geocoder_key "${geocoderKey}";\n`);

@@ -247,6 +247,16 @@ def test_geocoder_key_is_wired_through_build_and_deploy() -> None:
     assert check["env"]["GEOCODER_KEY_CONFIGURED"] == f"${{{{ ({source}) != '' }}}}"
 
 
+def test_map_key_script_does_not_fall_back_to_maps_key_for_geocoder() -> None:
+    script = (REPO_DIR / "frontend" / "scripts" / "map-key.mjs").read_text(encoding="utf-8")
+
+    assert "YANDEX_GEOCODER_API_KEY" in script
+    assert "VITE_YANDEX_MAPS_API_KEY" in script
+    assert "|| mapsKey" not in script
+    assert "geocoder || mapsKey" not in script
+    assert 'set $geocoder_key "${geocoderKey}"' in script
+
+
 # ---------------------------------------------------------------- nginx
 
 

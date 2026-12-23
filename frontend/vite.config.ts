@@ -17,7 +17,7 @@ const eventMap: Plugin = {
       env.VITE_YANDEX_MAPS_API_KEY ??
       ''
     ).trim();
-    const geocoderKey = (env.YANDEX_GEOCODER_API_KEY ?? '').trim() || mapsKey;
+    const geocoderKey = (env.YANDEX_GEOCODER_API_KEY ?? '').trim();
     server.middlewares.use(async (req, res, next) => {
       if (req.url === '/event-map.html') {
         res.setHeader('Content-Security-Policy', csp);
