@@ -141,7 +141,7 @@ Push/WebSocket нет. Фронт перезапрашивает данные п
 | Мои группы | `GET /me/events` |
 | Создание / настройка группы | `POST /events`, `PATCH /events/{id}`, `GET /events/{id}/invite` |
 | Приглашение | `GET /invites/{code}`, `POST /invites/{code}/join` |
-| Рейсы группы (админ) | `GET/POST /events/{id}/trips`, `PATCH/DELETE /trips/{id}`, `GET /locations` |
+| Рейсы группы | `GET/POST /events/{id}/trips`, `PATCH/DELETE /trips/{id}` (создание — участник или админ, правка/удаление — админ), `GET /locations` |
 | Заявка | `GET /events/{id}/trips`, `GET/PUT /events/{id}/my-application` |
 | Моя поездка | `GET /events/{id}/my-trip`, действия `POST /events/{id}/my-application/{go-solo,resume-search,cancel}`, `PUT .../marks` |
 | Управление: участники | `GET /events/{id}/admin/participants`, `GET /events/{id}/admin/transfers` |
@@ -154,7 +154,9 @@ Push/WebSocket нет. Фронт перезапрашивает данные п
   (`is_participant=false`): если едет сам, вступает по своему же приглашению и заполняет заявку.
 - Пользователь, который не админ и не участник группы, получает `404 NOT_FOUND` на любые её ресурсы —
   существование группы не раскрываем.
-- Участник, который пытается выполнить действие админа, получает `403 FORBIDDEN`.
+- Участник, который пытается выполнить действие админа (например, изменить или удалить рейс),
+  получает `403 FORBIDDEN`. Добавлять рейсы в справочник группы (`POST /events/{id}/trips`) могут
+  и участники, и админ: ручной рейс нужен участнику, если его рейса нет в расписании поставщика.
 - При создании группы обязателен `destination.address` (1–500 символов без пробелов по краям).
   Метка задаётся парой `lat` и `lon`. При PATCH переданный `destination` заменяет точку целиком.
   Чтобы снять метку, передайте только адрес. Пропущенные поля группы сохраняются, `chat_url: null` удаляет ссылку.
