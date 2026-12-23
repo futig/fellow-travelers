@@ -98,10 +98,62 @@ async def test_poll_derives_landed_status(db_session: AsyncSession, event: Event
     assert fresh.status == TripStatus.LANDED
     (row,) = await audit_rows(db_session, event.id)
     assert row.details["changed_fields"] == ["status"]
-    # расчётное прибытие не сдвинулось — пересчёт не нужен, уведомление об изменении есть
+    # статус сменился, но расчётное прибытие не сдвинулось — ни пересчёта, ни уведомления
     assert await jobs_of(db_session, event.id) == []
-    (notification,) = await trip_changed_of(db_session, event.id)
-    assert notification.trip_id == trip.id
+    assert await trip_changed_of(db_session, event.id) == []
+
+
+async def test_poll_derives_departed_status_without_notification(
+    db_session: AsyncSession, event: Event
+) -> None:
+    departure = datetime(2026, 11, 12, 0, 30, tzinfo=UTC)
+    arrival = datetime(2026, 11, 12, 5, 0, tzinfo=UTC)
+    trip = await provider_trip(
+        db_session,
+        event,
+        scheduled_departure=departure,
+        scheduled_arrival=arrival,
+        updated_at=datetime(2026, 11, 11, 23, 0, tzinfo=UTC),
+    )
+    provider = FakeProvider(
+        {"ref-1": trip_info(scheduled_departure=departure, scheduled_arrival=arrival)}
+    )
+
+    assert (
+        await poll_due_trips(
+            shared_session_factory(db_session),
+            provider,
+            now=datetime(2026, 11, 12, 2, 0, tzinfo=UTC),
+        )
+        == 1
+    )
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert fresh.status == TripStatus.DEPARTED
+    (row,) = await audit_rows(db_session, event.id)
+    assert row.details["changed_fields"] == ["status"]
+    assert await jobs_of(db_session, event.id) == []
+    assert await trip_changed_of(db_session, event.id) == []
+
+
+async def test_changed_departure_only_writes_history_without_notification(
+    db_session: AsyncSession, event: Event
+) -> None:
+    new_departure = datetime(2026, 11, 12, 3, 30, tzinfo=UTC)
+    trip = await provider_trip(db_session, event)
+    provider = FakeProvider({"ref-1": trip_info(scheduled_departure=new_departure)})
+
+    assert await poll_due_trips(shared_session_factory(db_session), provider, now=NOW) == 1
+
+    fresh = await fresh_trip(db_session, trip.id)
+    assert (fresh.scheduled_departure, fresh.effective_arrival) == (new_departure, ARRIVAL)
+    (row,) = await audit_rows(db_session, event.id)
+    assert row.details["changed_fields"] == ["scheduled_departure"]
+    assert row.details["effective_arrival_before"] == ARRIVAL.isoformat()
+    assert row.details["effective_arrival_after"] == ARRIVAL.isoformat()
+    # прибытие не сдвинулось — ни пересчёта, ни уведомления
+    assert await jobs_of(db_session, event.id) == []
+    assert await trip_changed_of(db_session, event.id) == []
 
 
 async def test_same_data_moves_updated_at_and_writes_nothing(
