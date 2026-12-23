@@ -229,6 +229,24 @@ def test_maps_key_uses_actions_secret_with_variable_fallback() -> None:
     assert check["env"]["MAPS_KEY_CONFIGURED"] == f"${{{{ ({source}) != '' }}}}"
 
 
+def test_geocoder_key_is_wired_through_build_and_deploy() -> None:
+    dockerfile = (REPO_DIR / "frontend" / "Dockerfile").read_text(encoding="utf-8")
+    assert "ARG YANDEX_GEOCODER_API_KEY=" in dockerfile.splitlines()
+
+    compose: dict[str, Any] = yaml.safe_load(DEV_COMPOSE.read_text(encoding="utf-8"))
+    web_args = compose["services"]["web"]["build"]["args"]
+    assert "YANDEX_GEOCODER_API_KEY" in web_args
+
+    workflow = yaml.safe_load((REPO_DIR / ".github/workflows/deploy.yml").read_text())
+    steps = workflow["jobs"]["deploy"]["steps"]
+    build = next(step for step in steps if step.get("with", {}).get("context") == "./frontend")
+    check = next(step for step in steps if "GEOCODER_KEY_CONFIGURED" in step.get("env", {}))
+    key = "YANDEX_GEOCODER_API_KEY"
+    source = f"secrets.{key} || vars.{key}"
+    assert f"{key}=${{{{ {source} }}}}" in build["with"]["build-args"].splitlines()
+    assert check["env"]["GEOCODER_KEY_CONFIGURED"] == f"${{{{ ({source}) != '' }}}}"
+
+
 # ---------------------------------------------------------------- nginx
 
 
@@ -299,7 +317,7 @@ def test_nginx_proxies_only_api_and_maps_loader() -> None:
         "/event-map-sdk": ["proxy_pass https://api-maps.yandex.ru/v3/?apikey=$maps_key&lang=ru_RU"],
         "/event-map-geocode": [
             "proxy_pass https://geocode-maps.yandex.ru/v1/"
-            "?apikey=$maps_key&lang=ru_RU&format=json&results=1&geocode=$arg_geocode"
+            "?apikey=$geocoder_key&lang=ru_RU&format=json&results=1&geocode=$arg_geocode"
         ],
     }
 

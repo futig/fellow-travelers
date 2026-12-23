@@ -100,6 +100,7 @@ services:
       context: ./frontend
       args:
         VITE_YANDEX_MAPS_API_KEY: ${VITE_YANDEX_MAPS_API_KEY:-}
+        YANDEX_GEOCODER_API_KEY: ${YANDEX_GEOCODER_API_KEY:-}
         VITE_BOT_USERNAME: ${BOT_USERNAME:-}
     image: fellow-travelers-web:local
     depends_on:
