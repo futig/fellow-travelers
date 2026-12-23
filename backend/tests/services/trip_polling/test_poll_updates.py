@@ -136,7 +136,7 @@ async def test_poll_derives_departed_status_without_notification(
     assert await trip_changed_of(db_session, event.id) == []
 
 
-async def test_changed_departure_only_writes_history_without_notification(
+async def test_changed_departure_only_writes_history_and_notification(
     db_session: AsyncSession, event: Event
 ) -> None:
     new_departure = datetime(2026, 11, 12, 3, 30, tzinfo=UTC)
@@ -151,9 +151,10 @@ async def test_changed_departure_only_writes_history_without_notification(
     assert row.details["changed_fields"] == ["scheduled_departure"]
     assert row.details["effective_arrival_before"] == ARRIVAL.isoformat()
     assert row.details["effective_arrival_after"] == ARRIVAL.isoformat()
-    # прибытие не сдвинулось — ни пересчёта, ни уведомления
+    # прибытие не сдвинулось — пересчёт не нужен, но участникам сообщаем новое время вылета
     assert await jobs_of(db_session, event.id) == []
-    assert await trip_changed_of(db_session, event.id) == []
+    (notification,) = await trip_changed_of(db_session, event.id)
+    assert (notification.status, notification.trip_id) == (JobStatus.PENDING, trip.id)
 
 
 async def test_same_data_moves_updated_at_and_writes_nothing(

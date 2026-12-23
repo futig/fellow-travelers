@@ -233,15 +233,17 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     Первым берётся `lock_event` группы, затем рейс перечитывается: роутер читал его до блокировки,
     и параллельная правка могла успеть раньше. Снимок «до» для истории берётся после перечитывания.
     Если изменилось расчётное прибытие или точка прилёта, в той же транзакции ставится задание
-    пересчёта трансферов: воркер исключит заявки, которым новое время не подходит, — и уведомление
-    `trip_changed`: воркер сообщит участникам новое расчётное время. Ошибка валидации оставляет
-    БД как была: ни правки, ни записи истории, ни задания, ни уведомления.
+    пересчёта трансферов: воркер исключит заявки, которым новое время не подходит. Уведомление
+    `trip_changed` ставится при изменении расчётного прибытия, планового отправления или точки
+    прилёта: воркер сообщит участникам новое время. Ошибка валидации оставляет БД как была: ни
+    правки, ни записи истории, ни задания, ни уведомления.
     """
     await lock_event(session, trip.event_id)
     trip = await _load_trip(session, trip.id)
     changes = {name: getattr(data, name) for name in data.model_fields_set}
     before = {name: getattr(trip, name) for name in _AUDITED_FIELDS}
     arrival_before = trip.effective_arrival
+    departure_before = trip.scheduled_departure
     departure, arrival = await _resolve_locations(
         session,
         trip.mode,
@@ -285,6 +287,11 @@ async def update_trip(session: AsyncSession, trip: Trip, data: TripUpdate, actor
     changed_fields = [name for name in _AUDITED_FIELDS if getattr(trip, name) != before[name]]
     if trip.effective_arrival != arrival_before or "arrival_location_id" in changed_fields:
         await enqueue_reconcile(session, event_id=trip.event_id, trip_id=trip.id)
+    if (
+        trip.effective_arrival != arrival_before
+        or trip.scheduled_departure != departure_before
+        or "arrival_location_id" in changed_fields
+    ):
         # участникам о новом времени сообщит воркер: уведомление `trip_changed` этого рейса
         await enqueue_notification(
             session,
