@@ -193,16 +193,20 @@ async def test_create_trip_rejects_extra_and_missing_fields(
     assert set(fields(response)) == {"status", "number"}
 
 
-async def test_create_trip_by_member_is_403(
+async def test_create_train_by_member(
     api_client: AsyncClient, db_session: AsyncSession, other_user: User, event: Event
 ) -> None:
     await make_membership(db_session, event_id=event.id, user_id=other_user.id)
 
     response = await post_trip(
-        api_client, event.id, await trip_payload(db_session), OTHER_TELEGRAM_ID
+        api_client, event.id, await train_payload(db_session), OTHER_TELEGRAM_ID
     )
 
-    assert response.status_code == 403
+    assert response.status_code == 201
+    body = response.json()
+    assert body["mode"] == "train"
+    assert body["number"] == "001А"
+    assert body["source"] == "manual"
 
 
 async def test_create_trip_by_stranger_is_404(

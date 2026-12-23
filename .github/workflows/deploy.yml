@@ -113,12 +113,19 @@ jobs:
         if: inputs.action != 'rollback'
         env:
           MAPS_KEY_CONFIGURED: ${{ (secrets.VITE_YANDEX_MAPS_API_KEY || vars.VITE_YANDEX_MAPS_API_KEY) != '' }}
+          GEOCODER_KEY_CONFIGURED: ${{ (secrets.YANDEX_GEOCODER_API_KEY || vars.YANDEX_GEOCODER_API_KEY) != '' }}
         run: |
           if [[ "$MAPS_KEY_CONFIGURED" == true ]]; then
             echo 'Яндекс Карты — переменная сборки задана. Доступ к SDK проверяется в браузере.' >> "$GITHUB_STEP_SUMMARY"
           else
             echo '::warning::VITE_YANDEX_MAPS_API_KEY не задана. Доступны ручной ввод адреса и внешние Карты.'
             echo 'Яндекс Карты — сборка без встроенной карты.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$GEOCODER_KEY_CONFIGURED" == true ]]; then
+            echo 'Яндекс Геокодер — ключ API задан.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '::warning::YANDEX_GEOCODER_API_KEY не задан — поиск введённого адреса и определение адреса по метке на карте недоступны.'
+            echo 'Яндекс Геокодер — ключ API не задан.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Проверить настройку Яндекс.Расписаний
@@ -140,6 +147,7 @@ jobs:
           context: ./frontend
           build-args: |
             VITE_YANDEX_MAPS_API_KEY=${{ secrets.VITE_YANDEX_MAPS_API_KEY || vars.VITE_YANDEX_MAPS_API_KEY }}
+            YANDEX_GEOCODER_API_KEY=${{ secrets.YANDEX_GEOCODER_API_KEY || vars.YANDEX_GEOCODER_API_KEY }}
             VITE_BOT_USERNAME=${{ secrets.BOT_USERNAME }}
           push: true
           tags: cr.yandex/${{ secrets.YC_REGISTRY_ID }}/web:${{ github.sha }}

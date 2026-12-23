@@ -138,6 +138,26 @@ async def test_update_trip_with_shifted_arrival_enqueues_trip_changed(
     assert (job.kind, job.status) == (JobKind.RECONCILE_TRIP, JobStatus.PENDING)
 
 
+async def test_update_trip_with_shifted_departure_enqueues_trip_changed_without_reconcile(
+    db_session: AsyncSession,
+) -> None:
+    admin = await make_user(db_session)
+    event = await make_event(db_session, admin_id=admin.id)
+    trip = await make_trip(db_session, event_id=event.id)
+    shifted = trip.scheduled_departure + timedelta(hours=1)
+
+    await update_trip(db_session, trip, TripUpdate(scheduled_departure=shifted), SYSTEM)
+
+    (notification,) = await notifications_of(db_session, event.id)
+    assert (notification.kind, notification.status, notification.trip_id) == (
+        NotifyKind.TRIP_CHANGED,
+        JobStatus.PENDING,
+        trip.id,
+    )
+    # сдвиг только отправления не меняет прибытие — пересчёт трансферов не нужен
+    assert await jobs_of(db_session, event.id) == []
+
+
 async def test_update_trip_without_arrival_change_enqueues_nothing(
     db_session: AsyncSession,
 ) -> None:
@@ -148,3 +168,4 @@ async def test_update_trip_without_arrival_change_enqueues_nothing(
     await update_trip(db_session, trip, TripUpdate(number=f"  {trip.number.lower()} "), SYSTEM)
 
     assert await notifications_of(db_session, event.id) == []
+    assert await jobs_of(db_session, event.id) == []

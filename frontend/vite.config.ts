@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 // Те же пути и ограничения, что в nginx. Сам SDK исполняется только внутри sandbox.
 const eventMap: Plugin = {
@@ -11,6 +11,13 @@ const eventMap: Plugin = {
       /add_header Content-Security-Policy "(default-src 'none'; script-src [^"]+)"/,
     )?.[1];
     if (!csp) throw new Error('В nginx нет политики для карты');
+    const env = loadEnv(server.config.mode, server.config.envDir, '');
+    const mapsKey = (
+      server.config.env.VITE_YANDEX_MAPS_API_KEY ??
+      env.VITE_YANDEX_MAPS_API_KEY ??
+      ''
+    ).trim();
+    const geocoderKey = (env.YANDEX_GEOCODER_API_KEY ?? '').trim();
     server.middlewares.use(async (req, res, next) => {
       if (req.url === '/event-map.html') {
         res.setHeader('Content-Security-Policy', csp);
@@ -20,7 +27,7 @@ const eventMap: Plugin = {
       const isSdk = req.url === '/event-map-sdk';
       const isGeocode = url.pathname === '/event-map-geocode';
       if (!isSdk && !isGeocode) return next();
-      const key = server.config.env.VITE_YANDEX_MAPS_API_KEY?.trim();
+      const key = isGeocode ? geocoderKey : mapsKey;
       const referer = req.headers.referer;
       const scheme = server.config.server.https ? 'https' : 'http';
       if (

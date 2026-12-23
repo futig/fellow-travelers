@@ -29,6 +29,7 @@ import { TripOption } from '../../ui/TripOption/TripOption';
 import { LocationPicker } from '../TripForm/LocationPicker';
 import { EventErrorScreen } from '../ErrorScreen/EventErrorScreen';
 import styles from './ApplicationWizard.module.css';
+import { ManualTrip } from './ManualTrip';
 import { arrivalCities, departureCities, tripsFromCity } from './tripChoice';
 import { WizardHeader } from './WizardHeader';
 
@@ -39,7 +40,11 @@ const PROVIDER_UNAVAILABLE =
 
 /** Под-экраны шага «Рейс». */
 export type TripView =
-  { name: 'cities' } | { name: 'city'; city: string } | { name: 'search' } | { name: 'results' };
+  | { name: 'cities' }
+  | { name: 'city'; city: string }
+  | { name: 'search' }
+  | { name: 'results' }
+  | { name: 'manual' };
 
 /** Запрос поиска рейса или поезда у поставщика. */
 export interface ProviderQuery {
@@ -200,6 +205,7 @@ interface ResultsProps {
   eventId: string;
   query: ProviderQuery;
   onPick: (trip: Trip) => void;
+  onManual: () => void;
   onBack: () => void;
   backLabel: string;
 }
@@ -216,7 +222,7 @@ function saveErrorText(error: unknown): string | null {
 }
 
 /** Результаты поиска у поставщика: выбор сохраняет рейс в группу и продолжает мастер. */
-function ProviderResults({ eventId, query, onPick, onBack, backLabel }: ResultsProps) {
+function ProviderResults({ eventId, query, onPick, onManual, onBack, backLabel }: ResultsProps) {
   const ready = query.departure !== null && query.arrival !== null && query.date !== '';
   const params = {
     mode: query.mode,
@@ -276,6 +282,11 @@ function ProviderResults({ eventId, query, onPick, onBack, backLabel }: ResultsP
             {searchErrorText(search.error)}
           </p>
         </div>
+        <div className={styles.footer}>
+          <Button variant="secondary" onClick={onManual}>
+            Добавить рейс вручную
+          </Button>
+        </div>
       </Screen>
     );
   }
@@ -288,10 +299,15 @@ function ProviderResults({ eventId, query, onPick, onBack, backLabel }: ResultsP
         <WizardHeader
           step={STEP}
           title="Мы не нашли рейсы"
-          subtitle="Проверьте маршрут и дату. Если рейса нет в списке — напишите организатору"
+          subtitle="Проверьте маршрут и дату или добавьте рейс вручную"
           backLabel={backLabel}
           onBack={onBack}
         />
+        <div className={styles.footer}>
+          <Button variant="secondary" onClick={onManual}>
+            Добавить рейс вручную
+          </Button>
+        </div>
       </Screen>
     );
   }
@@ -316,6 +332,9 @@ function ProviderResults({ eventId, query, onPick, onBack, backLabel }: ResultsP
           </Button>
           <Button variant="secondary" onClick={onBack} disabled={save.isPending}>
             Нет
+          </Button>
+          <Button variant="secondary" onClick={onManual} disabled={save.isPending}>
+            Добавить рейс вручную
           </Button>
         </div>
       </Screen>
@@ -344,6 +363,9 @@ function ProviderResults({ eventId, query, onPick, onBack, backLabel }: ResultsP
             </li>
           ))}
         </ul>
+        <Button variant="secondary" onClick={onManual} disabled={save.isPending}>
+          Добавить рейс вручную
+        </Button>
       </div>
     </Screen>
   );
@@ -467,6 +489,18 @@ export function TripStep({
     case 'results':
       return (
         <ProviderResults
+          eventId={eventId}
+          query={query}
+          onPick={onPick}
+          onManual={() => onOpen({ name: 'manual' })}
+          onBack={onBack}
+          backLabel={backLabel}
+        />
+      );
+
+    case 'manual':
+      return (
+        <ManualTrip
           eventId={eventId}
           query={query}
           onPick={onPick}

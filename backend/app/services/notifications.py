@@ -102,8 +102,8 @@ async def _compose_message(session: AsyncSession, notification: Notification) ->
     """Текст сообщения: название группы и текст по виду; None — рейс удалён, слать нечего.
 
     Рейс уведомления `trip_changed` мог быть удалён, пока строка ждала очереди: времени у
-    него больше нет, и уведомление выполняется без отправки. Аэропорт прилёта нужен для
-    местного времени; вылет поездки для сообщений не важен.
+    него больше нет, и уведомление выполняется без отправки. Обе точки нужны для местного
+    времени отправления и прибытия.
     """
     event = (
         await session.execute(select(Event).where(Event.id == notification.event_id))
@@ -114,16 +114,24 @@ async def _compose_message(session: AsyncSession, notification: Notification) ->
             await session.execute(
                 select(Trip)
                 .where(Trip.id == notification.trip_id)
-                .options(joinedload(Trip.arrival_location))
+                .options(
+                    joinedload(Trip.departure_location),
+                    joinedload(Trip.arrival_location),
+                )
             )
         ).scalar_one_or_none()
         if trip is None:
             return None
+        departure = to_local(trip.scheduled_departure, trip.departure_location.timezone).strftime(
+            "%d.%m %H:%M"
+        )
+        arrival = to_local(trip.effective_arrival, trip.arrival_location.timezone).strftime(
+            "%d.%m %H:%M"
+        )
         body = texts.NOTIFY_TRIP_CHANGED.format(
             number=trip.number,
-            arrival=to_local(trip.effective_arrival, trip.arrival_location.timezone).strftime(
-                "%d.%m %H:%M"
-            ),
+            departure=departure,
+            arrival=arrival,
         )
     elif notification.kind == NotifyKind.TRANSFERS_CHANGED:
         body = texts.NOTIFY_TRANSFERS_CHANGED

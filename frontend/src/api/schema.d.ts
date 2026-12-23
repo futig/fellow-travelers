@@ -177,7 +177,12 @@ export interface paths {
         /** Рейсы группы — для выбора в заявке (CAP-05) */
         get: operations["listEventTrips"];
         put?: never;
-        /** Добавить рейс вручную (только админ) */
+        /**
+         * Добавить рейс вручную (участник или админ)
+         * @description Участник группы может добавить свой рейс, если его нет в расписании
+         *     поставщика; админ группы тоже может. Запись создаётся с `source=manual`.
+         *     Для `flight` обе точки — аэропорты, для `train` — вокзалы.
+         */
         post: operations["createTrip"];
         delete?: never;
         options?: never;
@@ -1390,7 +1395,6 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["ValidationError"];
         };

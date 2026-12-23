@@ -472,9 +472,12 @@ async def poll_due_trips(
     идёт уже под `lock_event` группы и после перечитывания рейса, иначе медленный ответ мог
     бы перезаписать параллельную правку админа устаревшими данными. «Без изменений» и
     «данных нет» только двигают `updated_at` — без истории, заданий и уведомлений, чтобы
-    тихий рейс не создавал шума. При изменении времени или статуса запись уходит в историю
-    с причиной `provider_update`, при сдвиге расчётного прибытия ставится задание пересчёта,
-    при любом изменении — уведомление `trip_changed`.
+    тихий рейс не создавал шума. Любое изменение полей опроса (время или статус) попадает в
+    историю с причиной `provider_update`, но пересчёт трансферов ставится только при сдвиге
+    расчётного прибытия (`effective_arrival`), а уведомление `trip_changed` — при сдвиге
+    расчётного прибытия или планового вылета: к новому времени отправления участникам тоже
+    нужно успеть в аэропорт. Изменение лишь статуса (вылет/посадка выводятся из времени)
+    уведомлений и пересчёта не создаёт.
     """
     moment = now if now is not None else datetime.now(UTC)
     limit = get_settings().yandex_rasp_poll_budget if budget is None else budget
@@ -572,6 +575,7 @@ async def _poll_one(
             _backoff_clear(trip_id)
             return None
         arrival_before = fresh.effective_arrival
+        departure_before = fresh.scheduled_departure
         try:
             info = await provider.refresh(ref)
         except ProviderUnavailableError as exc:
@@ -619,11 +623,18 @@ async def _poll_one(
                 "effective_arrival_after": iso(fresh.effective_arrival),
             },
         )
+        # пересчёт — только при сдвиге расчётного прибытия: смена статуса (вылет/посадка)
+        # или одного планового вылета прибытие не меняет. Уведомляем также при сдвиге
+        # планового вылета: к новому времени отправления нужно успеть в аэропорт
         if fresh.effective_arrival != arrival_before:
             await enqueue_reconcile(session, event_id=event_id, trip_id=trip_id)
-        await enqueue_notification(
-            session, event_id=event_id, kind=NotifyKind.TRIP_CHANGED, trip_id=trip_id
-        )
+        if (
+            fresh.effective_arrival != arrival_before
+            or fresh.scheduled_departure != departure_before
+        ):
+            await enqueue_notification(
+                session, event_id=event_id, kind=NotifyKind.TRIP_CHANGED, trip_id=trip_id
+            )
         await session.commit()
         _backoff_clear(trip_id)
         return TripPollOutcome.OK

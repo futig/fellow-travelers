@@ -110,13 +110,19 @@ async def test_trip_changed_of_deleted_trip_is_processed_without_sending(
     assert await notifications_of(db_session, event.id) == []
 
 
-async def test_trip_changed_message_names_number_and_local_arrival(
+async def test_trip_changed_message_names_number_and_local_times(
     db_session: AsyncSession,
 ) -> None:
     admin = await make_user(db_session, telegram_id=ADMIN_TELEGRAM_ID)
     event = await make_event(db_session, admin_id=admin.id)
+    departure = datetime(2026, 11, 12, 2, 30, tzinfo=UTC)
     arrival = datetime(2026, 11, 12, 6, 40, tzinfo=UTC)
-    trip = await make_trip(db_session, event_id=event.id, estimated_arrival=arrival)
+    trip = await make_trip(
+        db_session,
+        event_id=event.id,
+        scheduled_departure=departure,
+        estimated_arrival=arrival,
+    )
     await enqueue_notification(
         db_session, event_id=event.id, kind=NotifyKind.TRIP_CHANGED, trip_id=trip.id
     )
@@ -125,10 +131,13 @@ async def test_trip_changed_message_names_number_and_local_arrival(
     bot = FakeBot()
     assert await process_next_notification(shared_session_factory(db_session), bot) is True
 
-    airport = await get_location(db_session, "SVO")
-    local = to_local(arrival, airport.timezone).strftime("%d.%m %H:%M")
+    departure_airport = await get_location(db_session, "SVX")
+    arrival_airport = await get_location(db_session, "SVO")
+    departure_local = to_local(departure, departure_airport.timezone).strftime("%d.%m %H:%M")
+    arrival_local = to_local(arrival, arrival_airport.timezone).strftime("%d.%m %H:%M")
     (chat_id, text, _) = bot.sent[0]
     assert chat_id == ADMIN_TELEGRAM_ID
-    assert text == (
-        f"{event.title}\n{texts.NOTIFY_TRIP_CHANGED.format(number=trip.number, arrival=local)}"
+    expected = texts.NOTIFY_TRIP_CHANGED.format(
+        number=trip.number, departure=departure_local, arrival=arrival_local
     )
+    assert text == f"{event.title}\n{expected}"
