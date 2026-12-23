@@ -188,6 +188,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           TELEGRAM_RELAY_SECRET: ${{ secrets.TELEGRAM_RELAY_SECRET }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.TELEGRAM_WEBHOOK_SECRET }}
           YANDEX_RASP_API_KEY: ${{ secrets.YANDEX_RASP_API_KEY }}
         run: python3 .github/scripts/upload-runtime-secrets.py
 
@@ -201,6 +202,8 @@ jobs:
           CADDY_IMAGE: ${{ inputs.update_infra && format('cr.yandex/{0}/caddy:{1}', secrets.YC_REGISTRY_ID, github.sha) || '' }}
           BOT_USERNAME: ${{ secrets.BOT_USERNAME }}
           TELEGRAM_RELAY_URL: ${{ secrets.TELEGRAM_RELAY_URL }}
+          BOT_UPDATE_MODE: ${{ vars.BOT_UPDATE_MODE || 'polling' }}
+          TELEGRAM_WEBHOOK_URL: ${{ vars.TELEGRAM_WEBHOOK_URL }}
           SITE_ADDRESS: ${{ secrets.SITE_ADDRESS }}
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
           ACME_CA: ${{ secrets.ACME_CA || 'https://acme-v02.api.letsencrypt.org/directory' }}

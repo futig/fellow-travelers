@@ -30,6 +30,11 @@ def secret_files(payload: dict[str, str]) -> dict[str, tuple[str, int, int]]:
     ):
         raise ValueError("Invalid YANDEX_RASP_API_KEY")
     password = payload["POSTGRES_PASSWORD"]
+    webhook_secret = payload.get("TELEGRAM_WEBHOOK_SECRET", "")
+    if not isinstance(webhook_secret, str) or (
+        webhook_secret and not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", webhook_secret)
+    ):
+        raise ValueError("Invalid TELEGRAM_WEBHOOK_SECRET")
     if not re.fullmatch(r"[A-Za-z0-9]+", password) or not payload["BOT_TOKEN"]:
         raise ValueError(
             "BOT_TOKEN is required; POSTGRES_PASSWORD must be alphanumeric"
@@ -42,6 +47,7 @@ def secret_files(payload: dict[str, str]) -> dict[str, tuple[str, int, int]]:
         "bot/database_url": (database_url, 1000, 0o400),
         "bot/bot_token": (payload["BOT_TOKEN"], 1000, 0o400),
         "bot/telegram_relay_secret": (payload["TELEGRAM_RELAY_SECRET"], 1000, 0o400),
+        "bot/telegram_webhook_secret": (webhook_secret, 1000, 0o400),
         "db/password": (password, 0, 0o400),
         "backup/pgpass": (f"db:5432:fellow_travelers:fellow:{password}\n", 0, 0o600),
     }

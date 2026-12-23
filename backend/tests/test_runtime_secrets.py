@@ -15,6 +15,7 @@ PAYLOAD = {
     "BOT_TOKEN": "123:token",
     "POSTGRES_PASSWORD": "abc123",
     "TELEGRAM_RELAY_SECRET": "literal-${KEEP}-'\\\"$",
+    "TELEGRAM_WEBHOOK_SECRET": "webhook-test-secret",
     "YANDEX_RASP_API_KEY": "yandex-key-123",
 }
 
@@ -151,6 +152,7 @@ def test_production_spec_has_only_secret_paths() -> None:
         "BOT_TOKEN",
         "POSTGRES_PASSWORD",
         "TELEGRAM_RELAY_SECRET",
+        "TELEGRAM_WEBHOOK_SECRET",
         "YANDEX_RASP_API_KEY",
     ):
         assert "${" + variable + "}" not in compose_text
@@ -162,6 +164,7 @@ def test_production_spec_has_only_secret_paths() -> None:
                 "DATABASE_URL",
                 "BOT_TOKEN",
                 "TELEGRAM_RELAY_SECRET",
+                "TELEGRAM_WEBHOOK_SECRET",
                 "YANDEX_RASP_API_KEY",
             }
             & environment.keys()

@@ -1,0 +1,11 @@
+{
+  "name": "fellow-telegram-relay",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

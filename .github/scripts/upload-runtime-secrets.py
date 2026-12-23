@@ -23,6 +23,7 @@ def main() -> int:
             "BOT_TOKEN",
             "POSTGRES_PASSWORD",
             "TELEGRAM_RELAY_SECRET",
+            "TELEGRAM_WEBHOOK_SECRET",
             "YANDEX_RASP_API_KEY",
         )
     }
